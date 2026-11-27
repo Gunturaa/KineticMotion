@@ -56,6 +56,16 @@ const DEFAULT_SETTINGS: ProjectSettings = {
   exportConfig: { ...DEFAULT_EXPORT_CONFIG },
 };
 
+function isAppleSafariBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent;
+  const isIos =
+    /iPad|iPhone|iPod/.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /^((?!chrome|crios|android|fxios).)*safari/i.test(ua);
+  return isIos || isSafari;
+}
+
 function pickBestRecordingMime(
   preferAlpha: boolean,
   preferWebm: boolean
@@ -765,11 +775,13 @@ export const App: React.FC = () => {
         wantsTranscode ? Boolean(audioFileRef.current) || audioTracksIncluded : audioTracksIncluded
       );
 
-      // Pick a MediaRecorder mimeType actually supported by this browser (WebM on Chrome/FF, MP4 on iOS Safari)
+      // Chrome/Edge/Firefox (Android, Windows, Linux): record clean WebM then transcode via ffmpeg/FFmpeg.wasm.
+      // iPhone/iPad/macOS Safari: record Safari's native H.264+AAC MP4 directly (Safari does not support WebM).
+      const isSafari = isAppleSafariBrowser();
       const combinedStream = new MediaStream(tracks);
       const { mimeType, ext: recordedExt } = pickBestRecordingMime(
         targetFormat === 'mov-alpha',
-        format === 'webm' || hasMp4Server
+        !isSafari
       );
 
       const bitrate = resolution === '1080p' ? (fps === 60 ? 12_000_000 : 8_000_000) : 5_000_000;
@@ -796,9 +808,9 @@ export const App: React.FC = () => {
       recorder.onstop = async () => {
         const recordedBlob = new Blob(chunks, { type: actualMime });
 
-        // Fast iOS Safari shortcut: if Safari already recorded native MP4 with audio and user wants MP4 without server,
-        // it's already 100% iPhone-ready without risking iOS WASM memory limits!
+        // Only skip FFmpeg.wasm shortcut on genuine Apple Safari where native MP4 already uses Apple H.264+AAC
         const isNativeIosMp4Ready =
+          isSafari &&
           !hasMp4Server &&
           targetFormat === 'mp4' &&
           actualExt === 'mp4' &&
