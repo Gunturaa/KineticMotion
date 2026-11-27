@@ -1684,6 +1684,64 @@ function drawBackgroundLayer(input: RenderFrameInput, layer: LayerItem, activeId
   ctx.restore();
 }
 
+function renderInstrumentalInterlude(
+  input: RenderFrameInput,
+  layer: LayerItem,
+  preset: StylePresetId
+) {
+  const { ctx, width, height, time, settings, metrics } = input;
+  const palette = PALETTES[settings.palette];
+  const beatBoost = 1 + metrics.beatHit * 0.22 * settings.beatZoomStrength;
+
+  // Polaroid Cinema: keep clean letterbox bars only, letting floating Polaroid layers breathe
+  if (preset === 'polaroid-cinema') {
+    const barH = Math.round(height * 0.11);
+    ctx.fillStyle = '#070709';
+    ctx.fillRect(0, 0, width, barH);
+    ctx.fillRect(0, height - barH, width, barH);
+    return;
+  }
+
+  // Pop-Punk Starburst: spinning beat-reactive starburst accents in corners without any text popup
+  if (preset === 'pop-starburst') {
+    const starR = Math.min(width, height) * 0.22 * beatBoost;
+    ctx.save();
+    ctx.globalAlpha = layer.opacity;
+    drawStarburst(ctx, width * 0.86, height * 0.16, 8, starR, starR * 0.36, time * 0.9, palette.accent);
+    drawStarburst(ctx, width * 0.14, height * 0.84, 7, starR * 0.85, starR * 0.3, -time * 0.75, undefined, palette.textOnDark, 5);
+    ctx.restore();
+    return;
+  }
+
+  // Minimalist Apple-Music / Editorial 3-dot breather synced softly to rhythm (zero distracting title text)
+  const isLight =
+    preset === 'swiss-kinetic' ||
+    preset === 'macos-finder' ||
+    preset === 'notebook-cell';
+  const dotColor = isLight ? palette.textOnLight : palette.textOnDark;
+  const baseR = Math.max(7, Math.round(Math.min(width, height) * 0.011));
+  const gap = baseR * 4.2;
+
+  ctx.save();
+  ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
+
+  for (let i = -1; i <= 1; i++) {
+    const wave = 0.5 + 0.5 * Math.sin(time * 3.4 - i * 0.9);
+    const scale = (0.72 + wave * 0.45) * (1 + metrics.beatHit * 0.18 * settings.beatZoomStrength);
+    const alpha = (0.28 + wave * 0.62) * layer.opacity;
+
+    ctx.save();
+    ctx.globalAlpha = clamp(alpha, 0.12, 0.95);
+    ctx.beginPath();
+    ctx.arc(i * gap, 0, baseR * scale, 0, Math.PI * 2);
+    ctx.fillStyle = i === 0 && metrics.beatHit > 0.35 ? palette.accent : dotColor;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 export function renderFrame(input: RenderFrameInput): void {
   const { ctx, width, height, time, lyrics, layers, settings, metrics } = input;
   const activeIdx = getActiveLyricIndex(lyrics, time);
@@ -1771,19 +1829,7 @@ export function renderFrame(input: RenderFrameInput): void {
           break;
         }
         if (activeIdx < 0) {
-          const palette = PALETTES[settings.palette];
-          ctx.save();
-          ctx.globalAlpha = layer.opacity;
-          ctx.fillStyle = preset === 'polaroid-cinema' ? '#18181B' : palette.textOnDark;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          const titleSize = Math.round(Math.min(width, height) * 0.065);
-          ctx.font = `800 ${titleSize}px "${settings.font}", sans-serif`;
-          ctx.fillText(settings.title.toUpperCase(), width / 2, height / 2 - titleSize * 0.45);
-          ctx.fillStyle = palette.accent;
-          ctx.font = `600 ${Math.round(titleSize * 0.4)}px "JetBrains Mono", monospace`;
-          ctx.fillText(settings.artist.toUpperCase(), width / 2, height / 2 + titleSize * 0.45);
-          ctx.restore();
+          renderInstrumentalInterlude(input, layer, preset);
         } else {
           switch (preset) {
             case 'collage-whip':
