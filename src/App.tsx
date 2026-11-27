@@ -929,7 +929,10 @@ export const App: React.FC = () => {
       <header className="studio-header">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
-          <h1>KINETIC // LIRIK STUDIO</h1>
+          <h1>
+            <span className="brand-full">KINETIC // LIRIK STUDIO</span>
+            <span className="brand-short">KINETIC</span>
+          </h1>
           {projectStatus && <span className="status-pill">{projectStatus}</span>}
         </div>
 
@@ -943,18 +946,18 @@ export const App: React.FC = () => {
           />
           <button
             type="button"
-            className="btn-ghost"
+            className="btn-ghost header-json-btn"
             onClick={() => {
               downloadProjectJson(settings, lyrics, layers);
               setProjectStatus('Project disimpan (.json)');
               window.setTimeout(() => setProjectStatus(null), 2400);
             }}
           >
-            Simpan Project
+            Simpan .JSON
           </button>
           <button
             type="button"
-            className="btn-ghost"
+            className="btn-ghost header-json-btn"
             onClick={() => projectFileRef.current?.click()}
           >
             Buka .JSON
@@ -964,10 +967,11 @@ export const App: React.FC = () => {
             className={`btn-cloud-nav ${user ? 'is-signed-in' : ''}`}
             onClick={() => setCloudModalOpen(true)}
           >
-            {user ? 'Cloud Projects' : 'Login / Cloud'}
+            {user ? 'Cloud' : 'Login / Cloud'}
           </button>
 
-          <nav className="mobile-tabs" aria-label="Navigasi Panel Mobile">
+          {/* Tablet-only sidebar switcher (900px - 1219px) */}
+          <div className="tablet-sidebar-switch" role="group" aria-label="Pilih Panel Samping">
             <button
               type="button"
               className={mobileTab === 'lyrics' ? 'is-active' : ''}
@@ -977,19 +981,12 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
-              className={mobileTab === 'stage' ? 'is-active' : ''}
-              onClick={() => setMobileTab('stage')}
-            >
-              Stage
-            </button>
-            <button
-              type="button"
-              className={mobileTab === 'style' ? 'is-active' : ''}
+              className={mobileTab !== 'lyrics' ? 'is-active' : ''}
               onClick={() => setMobileTab('style')}
             >
-              Panel
+              Template & FX
             </button>
-          </nav>
+          </div>
         </div>
       </header>
 
@@ -1074,6 +1071,31 @@ export const App: React.FC = () => {
           onStartExport={handleStartExport}
         />
       </div>
+
+      {/* Dedicated Mobile Bottom Navigation Bar (< 900px) */}
+      <nav className="mobile-bottom-nav" aria-label="Navigasi Studio Mobile">
+        <button
+          type="button"
+          className={mobileTab === 'stage' ? 'is-active' : ''}
+          onClick={() => setMobileTab('stage')}
+        >
+          <span>Stage</span>
+        </button>
+        <button
+          type="button"
+          className={mobileTab === 'lyrics' ? 'is-active' : ''}
+          onClick={() => setMobileTab('lyrics')}
+        >
+          <span>Lirik & Audio</span>
+        </button>
+        <button
+          type="button"
+          className={mobileTab === 'style' ? 'is-active' : ''}
+          onClick={() => setMobileTab('style')}
+        >
+          <span>Template & Export</span>
+        </button>
+      </nav>
 
       <CloudModal
         open={cloudModalOpen}

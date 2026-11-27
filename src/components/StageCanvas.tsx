@@ -240,45 +240,51 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       </div>
 
       <div className="transport-bar">
-        <button
-          type="button"
-          className="btn-play"
-          onClick={onTogglePlay}
-          disabled={isExporting}
-          aria-label={isPlaying ? 'Jeda' : 'Putar'}
-        >
-          {isPlaying ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
-        </button>
+        <div className="transport-waveform-slot">
+          <WaveformTimeline
+            peaks={waveformPeaks}
+            lyrics={lyrics}
+            currentTime={currentTime}
+            clipStart={clipStart}
+            clipEnd={clipEnd}
+            duration={duration}
+            disabled={isExporting}
+            onSeek={onSeek}
+            onMoveLyricTime={onMoveLyricTime}
+          />
+        </div>
 
-        <span className="time-readout">{formatTime(currentTime)}</span>
+        <div className="transport-controls-row">
+          <button
+            type="button"
+            className="btn-play"
+            onClick={onTogglePlay}
+            disabled={isExporting}
+            aria-label={isPlaying ? 'Jeda' : 'Putar'}
+          >
+            {isPlaying ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
+          </button>
 
-        <WaveformTimeline
-          peaks={waveformPeaks}
-          lyrics={lyrics}
-          currentTime={currentTime}
-          clipStart={clipStart}
-          clipEnd={clipEnd}
-          duration={duration}
-          disabled={isExporting}
-          onSeek={onSeek}
-          onMoveLyricTime={onMoveLyricTime}
-        />
+          <div className="transport-times">
+            <span className="time-readout">{formatTime(currentTime)}</span>
+            <span className="time-sep" aria-hidden="true">/</span>
+            <span className="time-readout muted">{formatTime(clipEnd)}</span>
+          </div>
 
-        <span className="time-readout muted">{formatTime(clipEnd)}</span>
-
-        <button
-          type="button"
-          className="btn-ghost clip-badge-btn"
-          onClick={onToggleFollowLyrics}
-          disabled={isExporting}
-          title={
-            followLyricsDuration
-              ? 'Durasi timeline & export otomatis mengikuti timestamp lirik. Klik untuk ubah ke Full Audio.'
-              : `Durasi mengikuti penuh (${formatTime(duration)}). Klik untuk ikuti timestamp lirik.`
-          }
-        >
-          {followLyricsDuration ? 'Ikuti Lirik' : 'Full Audio'}
-        </button>
+          <button
+            type="button"
+            className="btn-ghost clip-badge-btn"
+            onClick={onToggleFollowLyrics}
+            disabled={isExporting}
+            title={
+              followLyricsDuration
+                ? 'Durasi timeline & export otomatis mengikuti timestamp lirik. Klik untuk ubah ke Full Audio.'
+                : `Durasi mengikuti penuh (${formatTime(duration)}). Klik untuk ikuti timestamp lirik.`
+            }
+          >
+            {followLyricsDuration ? 'Ikuti Lirik' : 'Full Audio'}
+          </button>
+        </div>
       </div>
     </main>
   );
