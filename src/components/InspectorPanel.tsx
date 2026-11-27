@@ -935,7 +935,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               })
             }
           >
-            <option value="mp4">MP4 (H.264 + MP3)</option>
+            <option value="mp4">MP4 (H.264)</option>
+            <option value="mov">MOV (QuickTime)</option>
+            <option value="mov-alpha">MOV Alpha (ProRes)</option>
             <option value="webm">WebM</option>
           </select>
         </div>
@@ -950,7 +952,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <span>
             {isExporting
               ? exportStatusText ?? `Merekam (${Math.round(exportProgress * 100)}%)...`
-              : `Export ${settings.exportConfig.format === 'webm' ? 'WebM' : 'MP4'} (${settings.exportConfig.resolution} ${settings.exportConfig.fps}fps)`}
+              : `Export ${
+                  settings.exportConfig.format === 'mov-alpha'
+                    ? 'MOV Alpha'
+                    : settings.exportConfig.format === 'mov'
+                      ? 'MOV'
+                      : settings.exportConfig.format === 'webm'
+                        ? 'WebM'
+                        : 'MP4'
+                } (${settings.exportConfig.resolution} ${settings.exportConfig.fps}fps)`}
           </span>
         </button>
 

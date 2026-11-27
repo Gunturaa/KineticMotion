@@ -91,9 +91,12 @@ async function handleRenderMp4(req, res) {
   const clipStart = Math.max(0, parseFloat(String(req.headers['x-clip-start'] || '0')) || 0);
   const clipDuration = Math.max(0.5, parseFloat(String(req.headers['x-clip-duration'] || '10')) || 10);
   const fps = Math.max(24, Math.min(60, parseInt(String(req.headers['x-fps'] || '60'), 10) || 60));
+  const outFormatRaw = String(req.headers['x-output-format'] || 'mp4').toLowerCase();
+  const outFormat = outFormatRaw === 'mov' || outFormatRaw === 'mov-alpha' ? outFormatRaw : 'mp4';
+  const outExt = outFormat === 'mp4' ? 'mp4' : 'mov';
 
   const videoPath = path.join(os.tmpdir(), `kinetic-${jobId}-video.webm`);
-  const outPath = path.join(os.tmpdir(), `kinetic-${jobId}-out.mp4`);
+  const outPath = path.join(os.tmpdir(), `kinetic-${jobId}-out.${outExt}`);
   const audioPath = audioUploads.get(jobId);
 
   try {
@@ -104,65 +107,74 @@ async function handleRenderMp4(req, res) {
 
     await writeRequestToFile(req, videoPath);
 
-    const args = ['-y', '-i', videoPath];
-    if (audioPath && fs.existsSync(audioPath)) {
+    const args = ['-y'];
+    if (outFormat === 'mov-alpha') {
+      args.push('-c:v', 'libvpx-vp9');
+    }
+    args.push('-i', videoPath);
+
+    const hasAudioFile = Boolean(audioPath && fs.existsSync(audioPath));
+    if (hasAudioFile && audioPath) {
+      args.push('-ss', clipStart.toFixed(3), '-t', clipDuration.toFixed(3), '-i', audioPath);
+      args.push('-map', '0:v:0', '-map', '1:a:0');
+    }
+
+    if (outFormat === 'mov-alpha') {
       args.push(
-        '-ss',
-        clipStart.toFixed(3),
-        '-t',
-        clipDuration.toFixed(3),
-        '-i',
-        audioPath,
-        '-map',
-        '0:v:0',
-        '-map',
-        '1:a:0',
         '-c:v',
-        'libx264',
-        '-preset',
-        'veryfast',
-        '-crf',
-        '18',
+        'prores_ks',
+        '-profile:v',
+        '4444',
+        '-vendor',
+        'apl0',
+        '-bits_per_mb',
+        '8000',
         '-pix_fmt',
-        'yuv420p',
+        'yuva444p10le',
         '-r',
-        String(fps),
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
-        '-shortest',
-        '-movflags',
-        '+faststart',
-        outPath
+        String(fps)
       );
     } else {
       args.push(
+        '-vf',
+        'scale=trunc(iw/2)*2:trunc(ih/2)*2',
         '-c:v',
         'libx264',
+        '-profile:v',
+        'high',
+        '-level:v',
+        '4.2',
         '-preset',
         'veryfast',
         '-crf',
         '18',
         '-pix_fmt',
         'yuv420p',
+        '-tag:v',
+        'avc1',
+        '-fps_mode',
+        'cfr',
         '-r',
-        String(fps),
-        '-an',
-        '-movflags',
-        '+faststart',
-        outPath
+        String(fps)
       );
     }
 
+    if (hasAudioFile) {
+      args.push('-c:a', 'aac', '-b:a', '192k', '-ar', '44100', '-ac', '2', '-shortest');
+    } else {
+      args.push('-an');
+    }
+
+    args.push('-movflags', '+faststart', outPath);
+
     await runFfmpeg(ffmpegPath, args);
 
-    const mp4Buf = await fs.promises.readFile(outPath);
+    const outBuf = await fs.promises.readFile(outPath);
     res.writeHead(200, {
-      'Content-Type': 'video/mp4',
-      'Content-Length': String(mp4Buf.length),
+      'Content-Type': outExt === 'mov' ? 'video/quicktime' : 'video/mp4',
+      'Content-Length': String(outBuf.length),
     });
-    res.end(mp4Buf);
+    res.end(outBuf);
   } catch (err) {
     res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end(err instanceof Error ? err.message : 'MP4 conversion failed');

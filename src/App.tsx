@@ -47,13 +47,14 @@ const DEFAULT_SETTINGS: ProjectSettings = {
   exportConfig: { ...DEFAULT_EXPORT_CONFIG },
 };
 
-function pickRecorderMime(format: 'auto' | 'mp4' | 'webm', hasAudio: boolean): { mimeType: string; ext: string } {
+function pickRecorderMime(
+  format: 'auto' | 'mp4' | 'mov' | 'mov-alpha' | 'webm',
+  hasAudio: boolean
+): { mimeType: string; ext: string } {
   // On Linux Chromium, bare 'video/mp4' often lacks AAC audio muxing and silently produces silent videos.
   // Only pick MP4 when explicit audio+video codec support is confirmed (or when there is no audio).
-  const mp4WithAudio = [
-    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-    'video/mp4;codecs=avc1.42E01E,opus',
-  ];
+  // iPhone/iOS only supports AAC (mp4a.40.2) inside MP4 — never Opus in MP4.
+  const mp4WithAudio = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2'];
   const mp4VideoOnly = [...mp4WithAudio, 'video/mp4'];
   const webmCandidates = [
     'video/webm;codecs=vp9,opus',
@@ -123,6 +124,7 @@ export const App: React.FC = () => {
   const [exportExt, setExportExt] = useState<string>('mp4');
   const [exportHasAudio, setExportHasAudio] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [hasMp4Server, setHasMp4Server] = useState<boolean>(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>('stage');
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -139,6 +141,25 @@ export const App: React.FC = () => {
 
   timeRef.current = currentTime;
   playingRef.current = isPlaying;
+
+  // Detect whether local/InstaBox ffmpeg MP4 server is available (static hosts like Vercel won't have /api/health)
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/health')
+      .then(async (res) => {
+        if (!res.ok) return;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.includes('application/json')) return;
+        const data = (await res.json()) as { ok?: boolean; ffmpeg?: boolean };
+        if (!cancelled && data.ok && data.ffmpeg) {
+          setHasMp4Server(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Debounced auto-save to localStorage
   useEffect(() => {
@@ -645,12 +666,20 @@ export const App: React.FC = () => {
       }
 
       const audioTracksIncluded = tracks.some((tr) => tr.kind === 'audio');
-      const wantMp4 = format === 'mp4' || format === 'auto';
-      setExportHasAudio(Boolean(audioFileRef.current) || audioTracksIncluded);
+      const wantServerTranscode =
+        (format === 'mp4' || format === 'mov' || format === 'mov-alpha' || format === 'auto') && hasMp4Server;
+      const targetServerFormat = format === 'mov' || format === 'mov-alpha' ? format : 'mp4';
+      const targetServerExt = targetServerFormat === 'mp4' ? 'mp4' : 'mov';
 
-      // Always record reliable WebM stream from browser, then mux with original MP3 -> MP4 via local ffmpeg
+      setExportHasAudio(
+        wantServerTranscode ? Boolean(audioFileRef.current) || audioTracksIncluded : audioTracksIncluded
+      );
+
       const combinedStream = new MediaStream(tracks);
-      const { mimeType } = pickRecorderMime('webm', audioTracksIncluded);
+      const { mimeType, ext: browserExt } = pickRecorderMime(
+        wantServerTranscode ? 'webm' : format,
+        audioTracksIncluded
+      );
 
       const bitrate = resolution === '1080p' ? (fps === 60 ? 12_000_000 : 8_000_000) : 5_000_000;
       const recorder = new MediaRecorder(combinedStream, {
@@ -668,11 +697,15 @@ export const App: React.FC = () => {
       const jobClipDuration = Math.max(0.5, clipEnd - clipStart);
 
       recorder.onstop = async () => {
-        const webmBlob = new Blob(chunks, { type: mimeType });
+        const recordedBlob = new Blob(chunks, { type: mimeType });
 
-        if (wantMp4) {
+        if (wantServerTranscode) {
           try {
-            setExportStatusText('Mengonversi ke MP4 + Audio MP3...');
+            setExportStatusText(
+              targetServerFormat === 'mov-alpha'
+                ? 'Merender MOV Alpha (ProRes 4444)...'
+                : `Mengonversi ke ${targetServerExt.toUpperCase()} + Audio...`
+            );
             const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
             if (audioFileRef.current) {
@@ -688,40 +721,41 @@ export const App: React.FC = () => {
               if (!audioRes.ok) throw new Error('Upload audio ke converter gagal.');
             }
 
-            const mp4Res = await fetch('/api/export-mp4/render', {
+            const outRes = await fetch('/api/export-mp4/render', {
               method: 'POST',
               headers: {
                 'x-job-id': jobId,
                 'x-clip-start': String(jobClipStart),
                 'x-clip-duration': String(jobClipDuration),
                 'x-fps': String(fps),
+                'x-output-format': targetServerFormat,
               },
-              body: webmBlob,
+              body: recordedBlob,
             });
 
-            if (!mp4Res.ok) {
-              const errMsg = await mp4Res.text();
-              throw new Error(errMsg || 'Konversi MP4 gagal.');
+            const ct = outRes.headers.get('content-type') || '';
+            if (!outRes.ok || (!ct.includes('video/mp4') && !ct.includes('video/quicktime'))) {
+              const errMsg = await outRes.text();
+              throw new Error(errMsg || `Konversi ${targetServerExt.toUpperCase()} gagal.`);
             }
 
-            const mp4Blob = await mp4Res.blob();
-            setExportExt('mp4');
+            const outBlob = await outRes.blob();
+            setExportExt(targetServerExt);
             setExportHasAudio(Boolean(audioFileRef.current));
-            setExportUrl(URL.createObjectURL(mp4Blob));
+            setExportUrl(URL.createObjectURL(outBlob));
             setExportStatusText(null);
             setIsExporting(false);
             setExportProgress(1);
             return;
           } catch (convErr) {
-            // Fallback cleanly to recorded WebM if local ffmpeg converter is unavailable
             setExportError(
-              `Konversi MP4 gagal (${convErr instanceof Error ? convErr.message : 'error'}), fallback ke WebM.`
+              `Konversi ${targetServerExt.toUpperCase()} gagal (${convErr instanceof Error ? convErr.message : 'error'}), fallback ke ${browserExt.toUpperCase()}.`
             );
           }
         }
 
-        setExportExt('webm');
-        setExportUrl(URL.createObjectURL(webmBlob));
+        setExportExt(browserExt);
+        setExportUrl(URL.createObjectURL(recordedBlob));
         setExportStatusText(null);
         setIsExporting(false);
         setExportProgress(1);

@@ -41,7 +41,7 @@ export type BeatMode = 'audio' | 'bpm' | 'none';
 
 export type ExportResolution = '720p' | '1080p';
 export type ExportFps = 30 | 60;
-export type ExportFormat = 'auto' | 'mp4' | 'webm';
+export type ExportFormat = 'auto' | 'mp4' | 'mov' | 'mov-alpha' | 'webm';
 
 export interface PostFxSettings {
   grain: number; // 0..1

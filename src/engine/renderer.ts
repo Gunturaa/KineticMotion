@@ -1747,8 +1747,13 @@ export function renderFrame(input: RenderFrameInput): void {
     : 3.0;
   const preset: StylePresetId = currentLine?.presetOverride ?? settings.preset;
 
-  ctx.fillStyle = PALETTES[settings.palette].bgDark;
-  ctx.fillRect(0, 0, width, height);
+  const hasVisibleBg = layers.some((l) => l.type === 'background' && l.visible && l.opacity > 0);
+  if (hasVisibleBg) {
+    ctx.fillStyle = PALETTES[settings.palette].bgDark;
+    ctx.fillRect(0, 0, width, height);
+  } else {
+    ctx.clearRect(0, 0, width, height);
+  }
 
   // Global Beat Camera Rig (applies subtle zoom-punch to entire scene except HUD)
   const stageBeatZoom =
