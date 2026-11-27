@@ -102,18 +102,6 @@ function makeCodingLayers(
       rotation: 0,
       beatReact: true,
     },
-    {
-      id: 'hud-1',
-      name: 'Timecode & Metadata',
-      type: 'hud',
-      visible: true,
-      opacity: 0.72,
-      x: 0,
-      y: 0,
-      scale: 1,
-      rotation: 0,
-      beatReact: false,
-    },
   ];
 }
 

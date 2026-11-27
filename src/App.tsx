@@ -105,8 +105,8 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<ProjectSettings>(
     () => savedBoot?.settings ?? DEFAULT_SETTINGS
   );
-  const [layers, setLayers] = useState<LayerItem[]>(
-    () => savedBoot?.layers ?? cloneTemplateLayers(INITIAL_TEMPLATE.layers)
+  const [layers, setLayers] = useState<LayerItem[]>(() =>
+    (savedBoot?.layers ?? cloneTemplateLayers(INITIAL_TEMPLATE.layers)).filter((l) => l.type !== 'hud')
   );
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(
     () => (savedBoot?.layers ?? INITIAL_TEMPLATE.layers).find((l) => l.type === 'image')?.id ?? null
@@ -432,7 +432,7 @@ export const App: React.FC = () => {
       motionBlur: tpl.motionBlur,
       longShadow: tpl.longShadow,
     }));
-    const cloned = cloneTemplateLayers(tpl.layers);
+    const cloned = cloneTemplateLayers(tpl.layers).filter((l) => l.type !== 'hud');
     setLayers(cloned);
     setSelectedLayerId(cloned.find((l) => l.type === 'image')?.id ?? cloned[0]?.id ?? null);
   };

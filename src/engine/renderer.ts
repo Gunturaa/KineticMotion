@@ -8,7 +8,6 @@ import {
 } from '../types';
 import {
   getExtendedCodingBackground,
-  isExtendedCodingLightBg,
   isExtendedCodingPreset,
   renderExtendedCodingPreset,
 } from './codeRenderers';
@@ -1637,53 +1636,6 @@ function renderSwissKineticLyrics(
   ctx.restore();
 }
 
-function drawSafeHud(input: RenderFrameInput, layer: LayerItem, activeIdx: number) {
-  const { ctx, width, height, time, settings, lyrics } = input;
-  const preset = activeIdx >= 0 ? (lyrics[activeIdx].presetOverride ?? settings.preset) : settings.preset;
-  const isLightBg =
-    preset === 'swiss-kinetic' ||
-    preset === 'polaroid-cinema' ||
-    isExtendedCodingLightBg(preset) ||
-    (preset === 'collage-whip' && activeIdx >= 0 && activeIdx % 2 === 1) ||
-    (preset === 'pop-starburst' && activeIdx >= 0 && activeIdx % 3 === 1);
-  const hudColor = isLightBg ? 'rgba(12,12,14,0.75)' : 'rgba(250,250,250,0.75)';
-
-  const pad = Math.round(Math.min(width, height) * 0.055);
-  const fontSize = Math.max(16, Math.round(Math.min(width, height) * 0.02));
-
-  ctx.save();
-  ctx.globalAlpha = layer.opacity;
-  ctx.fillStyle = hudColor;
-  ctx.font = `600 ${fontSize}px "JetBrains Mono", monospace`;
-
-  const mins = Math.floor(time / 60);
-  const secs = Math.floor(time % 60);
-  const frames = Math.floor((time % 1) * 60);
-  const tc = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}:${String(frames).padStart(2, '0')}`;
-
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(`${settings.artist.toUpperCase()} / ${settings.title.toUpperCase()}`, pad, pad);
-
-  ctx.textAlign = 'right';
-  const beatTag =
-    settings.beatMode === 'none'
-      ? 'SMOOTH'
-      : settings.beatMode === 'audio'
-        ? 'AUDIO SYNC'
-        : `${settings.bpm} BPM`;
-  ctx.fillText(`${beatTag}  ${tc}`, width - pad, pad);
-
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'bottom';
-  const sceneLabel =
-    activeIdx >= 0
-      ? `SCENE ${String(activeIdx + 1).padStart(2, '0')}/${String(lyrics.length).padStart(2, '0')}`
-      : 'STANDBY';
-  ctx.fillText(sceneLabel, pad, height - pad);
-  ctx.restore();
-}
-
 function drawBackgroundLayer(input: RenderFrameInput, layer: LayerItem, activeIdx: number, lineElapsed: number) {
   const { ctx, width, height, settings, metrics } = input;
   const palette = PALETTES[settings.palette];
@@ -1765,7 +1717,6 @@ export function renderFrame(input: RenderFrameInput): void {
     if (!layer.visible || layer.opacity <= 0) continue;
 
     if (layer.type === 'hud') {
-      drawSafeHud(input, layer, activeIdx);
       continue;
     }
 
