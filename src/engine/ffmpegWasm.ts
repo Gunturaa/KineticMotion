@@ -35,6 +35,7 @@ async function getFfmpeg(onStatus?: (msg: string) => void): Promise<FFmpeg> {
 
 export interface WasmTranscodeOptions {
   videoBlob: Blob;
+  inputExt?: 'webm' | 'mp4';
   audioFile: File | null;
   clipStart: number;
   clipDuration: number;
@@ -46,11 +47,11 @@ export interface WasmTranscodeOptions {
 export async function transcodeInBrowser(
   opts: WasmTranscodeOptions
 ): Promise<{ blob: Blob; ext: 'mp4' | 'mov' }> {
-  const { videoBlob, audioFile, clipStart, clipDuration, fps, format, onStatus } = opts;
+  const { videoBlob, inputExt = 'webm', audioFile, clipStart, clipDuration, fps, format, onStatus } = opts;
   const ffmpeg = await getFfmpeg(onStatus);
 
   const outExt: 'mp4' | 'mov' = format === 'mp4' ? 'mp4' : 'mov';
-  const inputVideoName = 'input.webm';
+  const inputVideoName = `input.${inputExt}`;
   const audioExt = audioFile ? audioFile.name.split('.').pop()?.replace(/[^a-zA-Z0-9]/g, '') || 'mp3' : '';
   const inputAudioName = audioFile ? `input_audio.${audioExt}` : '';
   const outputName = `output.${outExt}`;
@@ -74,7 +75,7 @@ export async function transcodeInBrowser(
     }
 
     const args: string[] = ['-y'];
-    if (format === 'mov-alpha') {
+    if (format === 'mov-alpha' && inputExt === 'webm') {
       args.push('-c:v', 'libvpx-vp9');
     }
     args.push('-i', inputVideoName);

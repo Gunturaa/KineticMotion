@@ -94,8 +94,9 @@ async function handleRenderMp4(req, res) {
   const outFormatRaw = String(req.headers['x-output-format'] || 'mp4').toLowerCase();
   const outFormat = outFormatRaw === 'mov' || outFormatRaw === 'mov-alpha' ? outFormatRaw : 'mp4';
   const outExt = outFormat === 'mp4' ? 'mp4' : 'mov';
+  const inExt = String(req.headers['x-input-ext'] || 'webm').toLowerCase() === 'mp4' ? 'mp4' : 'webm';
 
-  const videoPath = path.join(os.tmpdir(), `kinetic-${jobId}-video.webm`);
+  const videoPath = path.join(os.tmpdir(), `kinetic-${jobId}-video.${inExt}`);
   const outPath = path.join(os.tmpdir(), `kinetic-${jobId}-out.${outExt}`);
   const audioPath = audioUploads.get(jobId);
 
@@ -108,7 +109,7 @@ async function handleRenderMp4(req, res) {
     await writeRequestToFile(req, videoPath);
 
     const args = ['-y'];
-    if (outFormat === 'mov-alpha') {
+    if (outFormat === 'mov-alpha' && inExt === 'webm') {
       args.push('-c:v', 'libvpx-vp9');
     }
     args.push('-i', videoPath);

@@ -56,46 +56,31 @@ const DEFAULT_SETTINGS: ProjectSettings = {
   exportConfig: { ...DEFAULT_EXPORT_CONFIG },
 };
 
-function pickRecorderMime(
-  format: 'auto' | 'mp4' | 'mov' | 'mov-alpha' | 'webm',
-  hasAudio: boolean
-): { mimeType: string; ext: string } {
-  // On Linux Chromium, bare 'video/mp4' often lacks AAC audio muxing and silently produces silent videos.
-  // Only pick MP4 when explicit audio+video codec support is confirmed (or when there is no audio).
-  // iPhone/iOS only supports AAC (mp4a.40.2) inside MP4 — never Opus in MP4.
-  const mp4WithAudio = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2'];
-  const mp4VideoOnly = [...mp4WithAudio, 'video/mp4'];
-  const webmCandidates = [
+function pickBestRecordingMime(
+  preferAlpha: boolean,
+  preferWebm: boolean
+): { mimeType?: string; ext: 'mp4' | 'webm' } {
+  const webmList = [
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp9',
     'video/webm',
   ];
+  const mp4List = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1,mp4a',
+    'video/mp4',
+  ];
 
-  if (format === 'mp4') {
-    const list = hasAudio ? mp4WithAudio : mp4VideoOnly;
-    for (const m of list) {
-      if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: 'mp4' };
+  // Try preferred container first, then cross-fallback (critical for iOS Safari which ONLY supports video/mp4)
+  const ordered = preferAlpha || preferWebm ? [...webmList, ...mp4List] : [...mp4List, ...webmList];
+  for (const m of ordered) {
+    if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(m)) {
+      return { mimeType: m, ext: m.startsWith('video/mp4') ? 'mp4' : 'webm' };
     }
   }
-
-  if (format === 'auto') {
-    // Prefer WebM Opus when audio is present for 100% reliable audio muxing across Linux/Windows/macOS browsers,
-    // or MP4 only if explicit AAC/Opus audio codec is supported.
-    if (!hasAudio) {
-      for (const m of mp4VideoOnly) {
-        if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: 'mp4' };
-      }
-    } else {
-      for (const m of webmCandidates) {
-        if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: 'webm' };
-      }
-    }
-  }
-
-  for (const m of webmCandidates) {
-    if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: 'webm' };
-  }
-  return { mimeType: 'video/webm', ext: 'webm' };
+  // Never force an unsupported mimeType: let the browser pick its native default
+  return { mimeType: undefined, ext: 'mp4' };
 }
 
 export const App: React.FC = () => {
@@ -780,16 +765,25 @@ export const App: React.FC = () => {
         wantsTranscode ? Boolean(audioFileRef.current) || audioTracksIncluded : audioTracksIncluded
       );
 
-      // Always record clean WebM from canvas (+ audio track fallback), then transcode via local ffmpeg or browser FFmpeg.wasm
+      // Pick a MediaRecorder mimeType actually supported by this browser (WebM on Chrome/FF, MP4 on iOS Safari)
       const combinedStream = new MediaStream(tracks);
-      const { mimeType, ext: browserExt } = pickRecorderMime('webm', audioTracksIncluded);
+      const { mimeType, ext: recordedExt } = pickBestRecordingMime(
+        targetFormat === 'mov-alpha',
+        format === 'webm' || hasMp4Server
+      );
 
       const bitrate = resolution === '1080p' ? (fps === 60 ? 12_000_000 : 8_000_000) : 5_000_000;
-      const recorder = new MediaRecorder(combinedStream, {
-        mimeType,
+      const recorderOptions: MediaRecorderOptions = {
         videoBitsPerSecond: bitrate,
         audioBitsPerSecond: 192_000,
-      });
+      };
+      if (mimeType) {
+        recorderOptions.mimeType = mimeType;
+      }
+
+      const recorder = new MediaRecorder(combinedStream, recorderOptions);
+      const actualMime = recorder.mimeType || mimeType || (recordedExt === 'mp4' ? 'video/mp4' : 'video/webm');
+      const actualExt: 'mp4' | 'webm' = actualMime.includes('mp4') ? 'mp4' : 'webm';
 
       const chunks: Blob[] = [];
       recorder.ondataavailable = (e) => {
@@ -800,9 +794,17 @@ export const App: React.FC = () => {
       const jobClipDuration = Math.max(0.5, clipEnd - clipStart);
 
       recorder.onstop = async () => {
-        const recordedBlob = new Blob(chunks, { type: mimeType });
+        const recordedBlob = new Blob(chunks, { type: actualMime });
 
-        if (wantsTranscode) {
+        // Fast iOS Safari shortcut: if Safari already recorded native MP4 with audio and user wants MP4 without server,
+        // it's already 100% iPhone-ready without risking iOS WASM memory limits!
+        const isNativeIosMp4Ready =
+          !hasMp4Server &&
+          targetFormat === 'mp4' &&
+          actualExt === 'mp4' &&
+          (audioTracksIncluded || !audioFileRef.current);
+
+        if (wantsTranscode && !isNativeIosMp4Ready) {
           // 1. Fast path: local / InstaBox native ffmpeg-static server if available
           if (hasMp4Server) {
             try {
@@ -833,6 +835,7 @@ export const App: React.FC = () => {
                   'x-clip-start': String(jobClipStart),
                   'x-clip-duration': String(jobClipDuration),
                   'x-fps': String(fps),
+                  'x-input-ext': actualExt,
                   'x-output-format': targetFormat,
                 },
                 body: recordedBlob,
@@ -861,6 +864,7 @@ export const App: React.FC = () => {
           try {
             const result = await transcodeInBrowser({
               videoBlob: recordedBlob,
+              inputExt: actualExt,
               audioFile: audioFileRef.current,
               clipStart: jobClipStart,
               clipDuration: jobClipDuration,
@@ -877,12 +881,13 @@ export const App: React.FC = () => {
             return;
           } catch (wasmErr) {
             setExportError(
-              `Konversi ${targetExt.toUpperCase()} gagal (${wasmErr instanceof Error ? wasmErr.message : 'error'}), fallback ke ${browserExt.toUpperCase()}.`
+              `Konversi ${targetExt.toUpperCase()} gagal (${wasmErr instanceof Error ? wasmErr.message : 'error'}), fallback ke ${actualExt.toUpperCase()}.`
             );
           }
         }
 
-        setExportExt(browserExt);
+        setExportExt(actualExt);
+        setExportHasAudio(audioTracksIncluded);
         setExportUrl(URL.createObjectURL(recordedBlob));
         setExportStatusText(null);
         setIsExporting(false);
