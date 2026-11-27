@@ -193,4 +193,7 @@ function localMp4ExportPlugin(): Plugin {
 
 export default defineConfig({
   plugins: [react(), localMp4ExportPlugin()],
+  optimizeDeps: {
+    exclude: ['@ffmpeg/ffmpeg', '@ffmpeg/util'],
+  },
 });

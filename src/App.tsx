@@ -3,6 +3,7 @@ import { InspectorPanel } from './components/InspectorPanel';
 import { LyricEditor } from './components/LyricEditor';
 import { StageCanvas } from './components/StageCanvas';
 import { AudioEngine, decodeAudioWaveform } from './engine/audio';
+import { transcodeInBrowser } from './engine/ffmpegWasm';
 import { renderFrame } from './engine/renderer';
 import { cloneTemplateLayers, MOTION_TEMPLATES } from './templates';
 import {
@@ -666,20 +667,19 @@ export const App: React.FC = () => {
       }
 
       const audioTracksIncluded = tracks.some((tr) => tr.kind === 'audio');
-      const wantServerTranscode =
-        (format === 'mp4' || format === 'mov' || format === 'mov-alpha' || format === 'auto') && hasMp4Server;
-      const targetServerFormat = format === 'mov' || format === 'mov-alpha' ? format : 'mp4';
-      const targetServerExt = targetServerFormat === 'mp4' ? 'mp4' : 'mov';
+      const wantsTranscode =
+        format === 'mp4' || format === 'mov' || format === 'mov-alpha' || format === 'auto';
+      const targetFormat: 'mp4' | 'mov' | 'mov-alpha' =
+        format === 'mov' || format === 'mov-alpha' ? format : 'mp4';
+      const targetExt = targetFormat === 'mp4' ? 'mp4' : 'mov';
 
       setExportHasAudio(
-        wantServerTranscode ? Boolean(audioFileRef.current) || audioTracksIncluded : audioTracksIncluded
+        wantsTranscode ? Boolean(audioFileRef.current) || audioTracksIncluded : audioTracksIncluded
       );
 
+      // Always record clean WebM from canvas (+ audio track fallback), then transcode via local ffmpeg or browser FFmpeg.wasm
       const combinedStream = new MediaStream(tracks);
-      const { mimeType, ext: browserExt } = pickRecorderMime(
-        wantServerTranscode ? 'webm' : format,
-        audioTracksIncluded
-      );
+      const { mimeType, ext: browserExt } = pickRecorderMime('webm', audioTracksIncluded);
 
       const bitrate = resolution === '1080p' ? (fps === 60 ? 12_000_000 : 8_000_000) : 5_000_000;
       const recorder = new MediaRecorder(combinedStream, {
@@ -699,57 +699,82 @@ export const App: React.FC = () => {
       recorder.onstop = async () => {
         const recordedBlob = new Blob(chunks, { type: mimeType });
 
-        if (wantServerTranscode) {
-          try {
-            setExportStatusText(
-              targetServerFormat === 'mov-alpha'
-                ? 'Merender MOV Alpha (ProRes 4444)...'
-                : `Mengonversi ke ${targetServerExt.toUpperCase()} + Audio...`
-            );
-            const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        if (wantsTranscode) {
+          // 1. Fast path: local / InstaBox native ffmpeg-static server if available
+          if (hasMp4Server) {
+            try {
+              setExportStatusText(
+                targetFormat === 'mov-alpha'
+                  ? 'Merender MOV Alpha (ProRes 4444)...'
+                  : `Mengonversi ke ${targetExt.toUpperCase()} + Audio...`
+              );
+              const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
-            if (audioFileRef.current) {
-              const extMatch = audioFileRef.current.name.split('.').pop() || 'mp3';
-              const audioRes = await fetch('/api/export-mp4/audio', {
+              if (audioFileRef.current) {
+                const extMatch = audioFileRef.current.name.split('.').pop() || 'mp3';
+                const audioRes = await fetch('/api/export-mp4/audio', {
+                  method: 'POST',
+                  headers: {
+                    'x-job-id': jobId,
+                    'x-audio-ext': extMatch,
+                  },
+                  body: audioFileRef.current,
+                });
+                if (!audioRes.ok) throw new Error('Upload audio ke converter gagal.');
+              }
+
+              const outRes = await fetch('/api/export-mp4/render', {
                 method: 'POST',
                 headers: {
                   'x-job-id': jobId,
-                  'x-audio-ext': extMatch,
+                  'x-clip-start': String(jobClipStart),
+                  'x-clip-duration': String(jobClipDuration),
+                  'x-fps': String(fps),
+                  'x-output-format': targetFormat,
                 },
-                body: audioFileRef.current,
+                body: recordedBlob,
               });
-              if (!audioRes.ok) throw new Error('Upload audio ke converter gagal.');
-            }
 
-            const outRes = await fetch('/api/export-mp4/render', {
-              method: 'POST',
-              headers: {
-                'x-job-id': jobId,
-                'x-clip-start': String(jobClipStart),
-                'x-clip-duration': String(jobClipDuration),
-                'x-fps': String(fps),
-                'x-output-format': targetServerFormat,
-              },
-              body: recordedBlob,
+              const ct = outRes.headers.get('content-type') || '';
+              if (!outRes.ok || (!ct.includes('video/mp4') && !ct.includes('video/quicktime'))) {
+                const errMsg = await outRes.text();
+                throw new Error(errMsg || `Konversi ${targetExt.toUpperCase()} gagal.`);
+              }
+
+              const outBlob = await outRes.blob();
+              setExportExt(targetExt);
+              setExportHasAudio(Boolean(audioFileRef.current));
+              setExportUrl(URL.createObjectURL(outBlob));
+              setExportStatusText(null);
+              setIsExporting(false);
+              setExportProgress(1);
+              return;
+            } catch {
+              // Fall through to browser FFmpeg.wasm below
+            }
+          }
+
+          // 2. Serverless / Vercel path: 100% client-side FFmpeg.wasm in browser
+          try {
+            const result = await transcodeInBrowser({
+              videoBlob: recordedBlob,
+              audioFile: audioFileRef.current,
+              clipStart: jobClipStart,
+              clipDuration: jobClipDuration,
+              fps,
+              format: targetFormat,
+              onStatus: (msg) => setExportStatusText(msg),
             });
-
-            const ct = outRes.headers.get('content-type') || '';
-            if (!outRes.ok || (!ct.includes('video/mp4') && !ct.includes('video/quicktime'))) {
-              const errMsg = await outRes.text();
-              throw new Error(errMsg || `Konversi ${targetServerExt.toUpperCase()} gagal.`);
-            }
-
-            const outBlob = await outRes.blob();
-            setExportExt(targetServerExt);
+            setExportExt(result.ext);
             setExportHasAudio(Boolean(audioFileRef.current));
-            setExportUrl(URL.createObjectURL(outBlob));
+            setExportUrl(URL.createObjectURL(result.blob));
             setExportStatusText(null);
             setIsExporting(false);
             setExportProgress(1);
             return;
-          } catch (convErr) {
+          } catch (wasmErr) {
             setExportError(
-              `Konversi ${targetServerExt.toUpperCase()} gagal (${convErr instanceof Error ? convErr.message : 'error'}), fallback ke ${browserExt.toUpperCase()}.`
+              `Konversi ${targetExt.toUpperCase()} gagal (${wasmErr instanceof Error ? wasmErr.message : 'error'}), fallback ke ${browserExt.toUpperCase()}.`
             );
           }
         }
