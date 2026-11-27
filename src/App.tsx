@@ -1,0 +1,919 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { InspectorPanel } from './components/InspectorPanel';
+import { LyricEditor } from './components/LyricEditor';
+import { StageCanvas } from './components/StageCanvas';
+import { AudioEngine, decodeAudioWaveform } from './engine/audio';
+import { renderFrame } from './engine/renderer';
+import { cloneTemplateLayers, MOTION_TEMPLATES } from './templates';
+import {
+  DEFAULT_EXPORT_CONFIG,
+  DEFAULT_POST_FX,
+  getExportDimensions,
+  LayerItem,
+  LyricLine,
+  MotionTemplate,
+  PostFxSettings,
+  ProjectSettings,
+  SAMPLE_LYRICS,
+} from './types';
+import {
+  downloadProjectJson,
+  loadProjectFromLocalStorage,
+  parseProjectFile,
+  saveProjectToLocalStorage,
+} from './utils/projectStorage';
+
+type MobileTab = 'stage' | 'lyrics' | 'style';
+
+const INITIAL_TEMPLATE = MOTION_TEMPLATES[0];
+
+const DEFAULT_SETTINGS: ProjectSettings = {
+  title: 'NIGHT SHIFT',
+  artist: 'KINETIC LAB',
+  templateId: INITIAL_TEMPLATE.id,
+  preset: INITIAL_TEMPLATE.preset,
+  aspectRatio: INITIAL_TEMPLATE.aspectRatio,
+  font: INITIAL_TEMPLATE.font,
+  palette: INITIAL_TEMPLATE.palette,
+  beatMode: 'audio',
+  bpm: INITIAL_TEMPLATE.bpm,
+  fontSizeScale: INITIAL_TEMPLATE.fontSizeScale,
+  motionIntensity: INITIAL_TEMPLATE.motionIntensity,
+  audioReactivity: INITIAL_TEMPLATE.audioReactivity,
+  beatZoomStrength: INITIAL_TEMPLATE.beatZoomStrength,
+  motionBlur: INITIAL_TEMPLATE.motionBlur,
+  longShadow: INITIAL_TEMPLATE.longShadow,
+  fx: { ...DEFAULT_POST_FX },
+  exportConfig: { ...DEFAULT_EXPORT_CONFIG },
+};
+
+function pickRecorderMime(format: 'auto' | 'mp4' | 'webm', hasAudio: boolean): { mimeType: string; ext: string } {
+  // On Linux Chromium, bare 'video/mp4' often lacks AAC audio muxing and silently produces silent videos.
+  // Only pick MP4 when explicit audio+video codec support is confirmed (or when there is no audio).
+  const mp4WithAudio = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1.42E01E,opus',
+  ];
+  const mp4VideoOnly = [...mp4WithAudio, 'video/mp4'];
+  const webmCandidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm',
+  ];
+
+  if (format === 'mp4') {
+    const list = hasAudio ? mp4WithAudio : mp4VideoOnly;
+    for (const m of list) {
+      if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: 'mp4' };
+    }
+  }
+
+  if (format === 'auto') {
+    // Prefer WebM Opus when audio is present for 100% reliable audio muxing across Linux/Windows/macOS browsers,
+    // or MP4 only if explicit AAC/Opus audio codec is supported.
+    if (!hasAudio) {
+      for (const m of mp4VideoOnly) {
+        if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: 'mp4' };
+      }
+    } else {
+      for (const m of webmCandidates) {
+        if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: 'webm' };
+      }
+    }
+  }
+
+  for (const m of webmCandidates) {
+    if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: 'webm' };
+  }
+  return { mimeType: 'video/webm', ext: 'webm' };
+}
+
+export const App: React.FC = () => {
+  const savedBoot = useMemo(() => loadProjectFromLocalStorage(), []);
+
+  const [lyrics, setLyrics] = useState<LyricLine[]>(() => savedBoot?.lyrics ?? SAMPLE_LYRICS);
+  const [settings, setSettings] = useState<ProjectSettings>(
+    () => savedBoot?.settings ?? DEFAULT_SETTINGS
+  );
+  const [layers, setLayers] = useState<LayerItem[]>(
+    () => savedBoot?.layers ?? cloneTemplateLayers(INITIAL_TEMPLATE.layers)
+  );
+  const [selectedLayerId, setSelectedLayerId] = useState<string | null>(
+    () => (savedBoot?.layers ?? INITIAL_TEMPLATE.layers).find((l) => l.type === 'image')?.id ?? null
+  );
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0.45);
+  const [followLyricsDuration, setFollowLyricsDuration] = useState(true);
+  const [audioDuration, setAudioDuration] = useState<number | null>(null);
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [audioName, setAudioName] = useState<string | null>(null);
+  const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
+  const [coverName, setCoverName] = useState<string | null>(null);
+  const [beatLevel, setBeatLevel] = useState(0);
+  const [projectStatus, setProjectStatus] = useState<string | null>(null);
+
+  const [isSyncMode, setIsSyncMode] = useState(false);
+  const [syncPointer, setSyncPointer] = useState(0);
+
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportStatusText, setExportStatusText] = useState<string | null>(null);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportUrl, setExportUrl] = useState<string | null>(null);
+  const [exportExt, setExportExt] = useState<string>('mp4');
+  const [exportHasAudio, setExportHasAudio] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [mobileTab, setMobileTab] = useState<MobileTab>('stage');
+
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const audioFileRef = useRef<File | null>(null);
+  const projectFileRef = useRef<HTMLInputElement>(null);
+  const audioEngineRef = useRef<AudioEngine>(new AudioEngine());
+  const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const videoCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map());
+
+  const timeRef = useRef(currentTime);
+  const playingRef = useRef(isPlaying);
+  const lastFrameRef = useRef<number | null>(null);
+
+  timeRef.current = currentTime;
+  playingRef.current = isPlaying;
+
+  // Debounced auto-save to localStorage
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      saveProjectToLocalStorage(settings, lyrics, layers);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [layers, lyrics, settings]);
+
+  // Preload image & video layer sources into caches
+  useEffect(() => {
+    for (const layer of layers) {
+      if (layer.type === 'image' && layer.assetSrc && !imageCacheRef.current.has(layer.assetSrc)) {
+        const img = new Image();
+        img.src = layer.assetSrc;
+        imageCacheRef.current.set(layer.assetSrc, img);
+      }
+      if (layer.type === 'video' && layer.assetSrc && !videoCacheRef.current.has(layer.assetSrc)) {
+        const vid = document.createElement('video');
+        vid.src = layer.assetSrc;
+        vid.loop = true;
+        vid.muted = true;
+        vid.playsInline = true;
+        vid.preload = 'auto';
+        videoCacheRef.current.set(layer.assetSrc, vid);
+      }
+    }
+  }, [layers]);
+
+  // Keep video background layers playing/paused in sync with main playback
+  useEffect(() => {
+    videoCacheRef.current.forEach((vid) => {
+      if (isPlaying) {
+        vid.play().catch(() => {});
+      } else {
+        vid.pause();
+      }
+    });
+  }, [isPlaying]);
+
+  const lyricBounds = useMemo(() => {
+    if (lyrics.length === 0) {
+      return { start: 0, end: audioDuration && audioDuration > 0 ? audioDuration : 10 };
+    }
+    const sorted = [...lyrics].sort((a, b) => a.time - b.time);
+    const first = sorted[0].time;
+    const last = sorted[sorted.length - 1];
+    const start = first > 1.2 ? Math.max(0, Number((first - 0.5).toFixed(2))) : 0;
+    const end = Number(
+      (last.endTime !== undefined ? last.endTime + 0.5 : last.time + 2.8).toFixed(2)
+    );
+    return { start, end: Math.max(start + 1.0, end) };
+  }, [audioDuration, lyrics]);
+
+  const duration = useMemo(() => {
+    if (audioDuration && audioDuration > 0) return Math.max(audioDuration, lyricBounds.end);
+    return lyricBounds.end;
+  }, [audioDuration, lyricBounds.end]);
+
+  const clipStart = followLyricsDuration ? lyricBounds.start : 0;
+  const clipEnd = followLyricsDuration ? lyricBounds.end : duration;
+
+  const activeIndex = useMemo(() => {
+    let active = -1;
+    for (let i = 0; i < lyrics.length; i++) {
+      if (lyrics[i].time <= currentTime) active = i;
+      else break;
+    }
+    if (active >= 0 && lyrics[active].endTime !== undefined && currentTime >= lyrics[active].endTime!) {
+      return -1;
+    }
+    return active;
+  }, [lyrics, currentTime]);
+
+  const selectedLayer = useMemo(
+    () => layers.find((l) => l.id === selectedLayerId) ?? null,
+    [layers, selectedLayerId]
+  );
+
+  const handleAudioUpload = async (file: File) => {
+    if (audioUrl) URL.revokeObjectURL(audioUrl);
+    const url = URL.createObjectURL(file);
+    audioFileRef.current = file;
+    setAudioUrl(url);
+    setAudioName(file.name);
+    setIsPlaying(false);
+    setCurrentTime(clipStart);
+    timeRef.current = clipStart;
+    setSettings((s) => (s.beatMode === 'bpm' ? { ...s, beatMode: 'audio' } : s));
+
+    // Decode waveform peaks asynchronously for the timeline
+    const peaks = await decodeAudioWaveform(file, 180);
+    setWaveformPeaks(peaks);
+  };
+
+  const handleReplaceLayerAsset = useCallback((layerId: string, file: File) => {
+    const isVideo = file.type.startsWith('video/');
+    const url = URL.createObjectURL(file);
+
+    if (isVideo) {
+      const vid = document.createElement('video');
+      vid.src = url;
+      vid.loop = true;
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      videoCacheRef.current.set(url, vid);
+    } else {
+      const img = new Image();
+      img.src = url;
+      imageCacheRef.current.set(url, img);
+    }
+
+    setLayers((prev) =>
+      prev.map((l) =>
+        l.id === layerId
+          ? {
+              ...l,
+              type: isVideo ? 'video' : 'image',
+              assetSrc: url,
+              assetName: file.name,
+              visible: true,
+              videoBlur: isVideo ? l.videoBlur ?? 2 : undefined,
+              videoDim: isVideo ? l.videoDim ?? 0.35 : undefined,
+            }
+          : l
+      )
+    );
+    setSelectedLayerId(layerId);
+  }, []);
+
+  const handleAddMediaLayer = useCallback((file: File, normX = 0, normY = 0) => {
+    const isVideo = file.type.startsWith('video/');
+    const url = URL.createObjectURL(file);
+
+    if (isVideo) {
+      const vid = document.createElement('video');
+      vid.src = url;
+      vid.loop = true;
+      vid.muted = true;
+      vid.playsInline = true;
+      vid.preload = 'auto';
+      if (playingRef.current) vid.play().catch(() => {});
+      videoCacheRef.current.set(url, vid);
+    } else {
+      const img = new Image();
+      img.src = url;
+      imageCacheRef.current.set(url, img);
+    }
+
+    const newId = `${isVideo ? 'vid' : 'img'}-${Date.now()}`;
+    const newLayer: LayerItem = {
+      id: newId,
+      name: file.name.replace(/\.[^/.]+$/, '').slice(0, 22) || (isVideo ? 'Video BG' : 'Image Asset'),
+      type: isVideo ? 'video' : 'image',
+      visible: true,
+      opacity: isVideo ? 0.92 : 0.95,
+      x: isVideo ? 0 : normX,
+      y: isVideo ? 0 : normY,
+      scale: isVideo ? 1.0 : 0.78,
+      rotation: 0,
+      beatReact: true,
+      zoomMode: 'beat-pump',
+      videoBlur: isVideo ? 2 : undefined,
+      videoDim: isVideo ? 0.35 : undefined,
+      assetSrc: url,
+      assetName: file.name,
+      seed: Math.floor(Math.random() * 100),
+    };
+
+    setLayers((prev) => {
+      // Video backgrounds default right above 'background' layer; images right below 'lyrics'
+      const insertIdx = isVideo
+        ? Math.max(1, prev.findIndex((l) => l.type === 'background') + 1)
+        : prev.findIndex((l) => l.type === 'lyrics');
+      if (insertIdx === -1) return [...prev, newLayer];
+      const next = [...prev];
+      next.splice(insertIdx, 0, newLayer);
+      return next;
+    });
+    setSelectedLayerId(newId);
+  }, []);
+
+  const handleAddVisualizerLayer = useCallback(() => {
+    const newId = `vis-${Date.now()}`;
+    const visLayer: LayerItem = {
+      id: newId,
+      name: 'Audio Visualizer',
+      type: 'visualizer',
+      visible: true,
+      opacity: 0.88,
+      x: 0,
+      y: 0.32,
+      scale: 1.0,
+      rotation: 0,
+      beatReact: true,
+      visualizerStyle: 'bars',
+    };
+    setLayers((prev) => {
+      const lyrIdx = prev.findIndex((l) => l.type === 'lyrics');
+      if (lyrIdx === -1) return [...prev, visLayer];
+      const next = [...prev];
+      next.splice(lyrIdx, 0, visLayer);
+      return next;
+    });
+    setSelectedLayerId(newId);
+  }, []);
+
+  const handleCoverUpload = (file: File) => {
+    setCoverName(file.name);
+    const firstImg = layers.find((l) => l.type === 'image');
+    if (firstImg) {
+      handleReplaceLayerAsset(firstImg.id, file);
+    } else {
+      handleAddMediaLayer(file, 0, 0);
+    }
+  };
+
+  const handleApplyTemplate = (tpl: MotionTemplate) => {
+    setSettings((prev) => ({
+      ...prev,
+      templateId: tpl.id,
+      preset: tpl.preset,
+      aspectRatio: tpl.aspectRatio,
+      font: tpl.font,
+      palette: tpl.palette,
+      bpm: tpl.bpm,
+      fontSizeScale: tpl.fontSizeScale,
+      motionIntensity: tpl.motionIntensity,
+      audioReactivity: tpl.audioReactivity,
+      beatZoomStrength: tpl.beatZoomStrength,
+      motionBlur: tpl.motionBlur,
+      longShadow: tpl.longShadow,
+    }));
+    const cloned = cloneTemplateLayers(tpl.layers);
+    setLayers(cloned);
+    setSelectedLayerId(cloned.find((l) => l.type === 'image')?.id ?? cloned[0]?.id ?? null);
+  };
+
+  const handleUpdateLayer = useCallback((id: string, patch: Partial<LayerItem>) => {
+    setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  }, []);
+
+  const handleMoveLayer = useCallback((id: string, direction: 'up' | 'down') => {
+    setLayers((prev) => {
+      const idx = prev.findIndex((l) => l.id === id);
+      if (idx === -1) return prev;
+      const targetIdx = direction === 'up' ? idx + 1 : idx - 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, item);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteLayer = useCallback((id: string) => {
+    setLayers((prev) => prev.filter((l) => l.id !== id));
+    setSelectedLayerId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const handleMoveLyricTime = useCallback((id: string, newTime: number) => {
+    setLyrics((prev) =>
+      prev
+        .map((line) => (line.id === id ? { ...line, time: Number(Math.max(0, newTime).toFixed(2)) } : line))
+        .sort((a, b) => a.time - b.time)
+    );
+  }, []);
+
+  const handleFitClipToLyrics = useCallback(
+    (targetLyrics: LyricLine[] = lyrics) => {
+      setFollowLyricsDuration(true);
+      if (targetLyrics.length === 0) return;
+      const sorted = [...targetLyrics].sort((a, b) => a.time - b.time);
+      const first = sorted[0].time;
+      const start = first > 1.2 ? Math.max(0, Number((first - 0.5).toFixed(2))) : 0;
+      timeRef.current = start;
+      setCurrentTime(start);
+      if (audioRef.current && audioUrl) {
+        audioRef.current.currentTime = start;
+      }
+    },
+    [audioUrl, lyrics]
+  );
+
+  const handleUpdateLyrics = useCallback(
+    (nextLines: LyricLine[], autoJumpStart = false) => {
+      setLyrics(nextLines);
+      if (autoJumpStart) {
+        handleFitClipToLyrics(nextLines);
+      }
+    },
+    [handleFitClipToLyrics]
+  );
+
+  const handleSeek = useCallback(
+    (t: number) => {
+      const clamped = Math.max(0, Math.min(duration, t));
+      timeRef.current = clamped;
+      setCurrentTime(clamped);
+      if (audioRef.current && audioUrl) {
+        audioRef.current.currentTime = clamped;
+      }
+    },
+    [audioUrl, duration]
+  );
+
+  const handleTogglePlay = useCallback(async () => {
+    if (audioRef.current && audioUrl) {
+      audioEngineRef.current.attach(audioRef.current);
+      await audioEngineRef.current.resume();
+      if (playingRef.current) {
+        audioRef.current.pause();
+        setIsPlaying(false);
+      } else {
+        if (audioRef.current.currentTime < clipStart || audioRef.current.currentTime >= clipEnd - 0.05) {
+          audioRef.current.currentTime = clipStart;
+          timeRef.current = clipStart;
+          setCurrentTime(clipStart);
+        }
+        await audioRef.current.play();
+        setIsPlaying(true);
+      }
+      return;
+    }
+
+    if (!playingRef.current && (timeRef.current < clipStart || timeRef.current >= clipEnd - 0.05)) {
+      timeRef.current = clipStart;
+      setCurrentTime(clipStart);
+    }
+    setIsPlaying((p) => !p);
+  }, [audioUrl, clipEnd, clipStart]);
+
+  const handleTapSync = useCallback(() => {
+    if (lyrics.length === 0) return;
+    const t = Number(timeRef.current.toFixed(2));
+    setLyrics((prev) =>
+      prev.map((line, idx) => (idx === syncPointer ? { ...line, time: t } : line))
+    );
+    if (syncPointer + 1 < lyrics.length) {
+      setSyncPointer((p) => p + 1);
+    } else {
+      setIsSyncMode(false);
+    }
+  }, [lyrics.length, syncPointer]);
+
+  const handleLoadProjectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const loaded = await parseProjectFile(file);
+      setSettings(loaded.settings);
+      setLyrics(loaded.lyrics);
+      setLayers(loaded.layers);
+      setProjectStatus('Project dimuat.');
+      window.setTimeout(() => setProjectStatus(null), 2600);
+    } catch (err) {
+      setProjectStatus(err instanceof Error ? err.message : 'Gagal membuka project.');
+    }
+    e.target.value = '';
+  };
+
+  useEffect(() => {
+    if (!isSyncMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        handleTapSync();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isSyncMode, handleTapSync]);
+
+  // Main 60fps render loop
+  useEffect(() => {
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const dt = lastFrameRef.current ? Math.min(0.1, (now - lastFrameRef.current) / 1000) : 0;
+      lastFrameRef.current = now;
+
+      let t = timeRef.current;
+      if (playingRef.current) {
+        if (audioRef.current && audioUrl) {
+          t = audioRef.current.currentTime;
+          if (audioRef.current.ended || t >= clipEnd) {
+            audioRef.current.pause();
+            t = Math.min(t, clipEnd);
+            setIsPlaying(false);
+          }
+        } else {
+          t += dt;
+          if (t >= clipEnd) {
+            t = clipEnd;
+            setIsPlaying(false);
+          }
+        }
+        timeRef.current = t;
+        setCurrentTime(t);
+      }
+
+      const metrics = audioEngineRef.current.sampleMetrics(
+        playingRef.current,
+        t,
+        settings.bpm,
+        settings.beatMode
+      );
+      setBeatLevel(Math.max(metrics.bass, metrics.beatHit));
+
+      if (isExporting) {
+        const span = Math.max(0.1, clipEnd - clipStart);
+        setExportProgress(Math.max(0, Math.min(1, (t - clipStart) / span)));
+      }
+
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const targetDims = getExportDimensions(settings.aspectRatio, settings.exportConfig.resolution);
+        if (canvas.width !== targetDims.width || canvas.height !== targetDims.height) {
+          canvas.width = targetDims.width;
+          canvas.height = targetDims.height;
+        }
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          renderFrame({
+            ctx,
+            width: targetDims.width,
+            height: targetDims.height,
+            time: t,
+            duration,
+            lyrics,
+            layers,
+            settings,
+            metrics,
+            imageCache: imageCacheRef.current,
+            videoCache: videoCacheRef.current,
+            selectedLayerId,
+            isExporting,
+          });
+        }
+      }
+
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [audioUrl, clipEnd, clipStart, duration, isExporting, layers, lyrics, selectedLayerId, settings]);
+
+  const handleStartExport = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    setExportError(null);
+    if (exportUrl) {
+      URL.revokeObjectURL(exportUrl);
+      setExportUrl(null);
+    }
+
+    if (typeof MediaRecorder === 'undefined') {
+      setExportError('Browser kamu belum mendukung MediaRecorder untuk export video.');
+      return;
+    }
+
+    try {
+      const { fps, resolution, format } = settings.exportConfig;
+      const targetDims = getExportDimensions(settings.aspectRatio, resolution);
+      canvas.width = targetDims.width;
+      canvas.height = targetDims.height;
+
+      const hasAudio = Boolean(audioRef.current && audioUrl);
+      const canvasStream = canvas.captureStream(fps);
+      const tracks: MediaStreamTrack[] = [...canvasStream.getVideoTracks()];
+
+      // Seek & start audio FIRST so Web Audio MediaStreamDestination is actively streaming samples before MediaRecorder starts
+      if (hasAudio && audioRef.current) {
+        audioEngineRef.current.attach(audioRef.current);
+        await audioEngineRef.current.resume();
+
+        audioRef.current.pause();
+        audioRef.current.currentTime = clipStart;
+        if (audioRef.current.seeking) {
+          await new Promise<void>((resolve) => {
+            const el = audioRef.current;
+            if (!el) return resolve();
+            const done = () => {
+              el.removeEventListener('seeked', done);
+              resolve();
+            };
+            el.addEventListener('seeked', done, { once: true });
+            window.setTimeout(done, 400);
+          });
+        }
+
+        const audioStream = audioEngineRef.current.getStreamDestination();
+        if (audioStream) {
+          const audioTracks = audioStream.getAudioTracks();
+          audioTracks.forEach((tr) => {
+            tr.enabled = true;
+          });
+          tracks.push(...audioTracks);
+        }
+      }
+
+      const audioTracksIncluded = tracks.some((tr) => tr.kind === 'audio');
+      const wantMp4 = format === 'mp4' || format === 'auto';
+      setExportHasAudio(Boolean(audioFileRef.current) || audioTracksIncluded);
+
+      // Always record reliable WebM stream from browser, then mux with original MP3 -> MP4 via local ffmpeg
+      const combinedStream = new MediaStream(tracks);
+      const { mimeType } = pickRecorderMime('webm', audioTracksIncluded);
+
+      const bitrate = resolution === '1080p' ? (fps === 60 ? 12_000_000 : 8_000_000) : 5_000_000;
+      const recorder = new MediaRecorder(combinedStream, {
+        mimeType,
+        videoBitsPerSecond: bitrate,
+        audioBitsPerSecond: 192_000,
+      });
+
+      const chunks: Blob[] = [];
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+
+      const jobClipStart = clipStart;
+      const jobClipDuration = Math.max(0.5, clipEnd - clipStart);
+
+      recorder.onstop = async () => {
+        const webmBlob = new Blob(chunks, { type: mimeType });
+
+        if (wantMp4) {
+          try {
+            setExportStatusText('Mengonversi ke MP4 + Audio MP3...');
+            const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+            if (audioFileRef.current) {
+              const extMatch = audioFileRef.current.name.split('.').pop() || 'mp3';
+              const audioRes = await fetch('/api/export-mp4/audio', {
+                method: 'POST',
+                headers: {
+                  'x-job-id': jobId,
+                  'x-audio-ext': extMatch,
+                },
+                body: audioFileRef.current,
+              });
+              if (!audioRes.ok) throw new Error('Upload audio ke converter gagal.');
+            }
+
+            const mp4Res = await fetch('/api/export-mp4/render', {
+              method: 'POST',
+              headers: {
+                'x-job-id': jobId,
+                'x-clip-start': String(jobClipStart),
+                'x-clip-duration': String(jobClipDuration),
+                'x-fps': String(fps),
+              },
+              body: webmBlob,
+            });
+
+            if (!mp4Res.ok) {
+              const errMsg = await mp4Res.text();
+              throw new Error(errMsg || 'Konversi MP4 gagal.');
+            }
+
+            const mp4Blob = await mp4Res.blob();
+            setExportExt('mp4');
+            setExportHasAudio(Boolean(audioFileRef.current));
+            setExportUrl(URL.createObjectURL(mp4Blob));
+            setExportStatusText(null);
+            setIsExporting(false);
+            setExportProgress(1);
+            return;
+          } catch (convErr) {
+            // Fallback cleanly to recorded WebM if local ffmpeg converter is unavailable
+            setExportError(
+              `Konversi MP4 gagal (${convErr instanceof Error ? convErr.message : 'error'}), fallback ke WebM.`
+            );
+          }
+        }
+
+        setExportExt('webm');
+        setExportUrl(URL.createObjectURL(webmBlob));
+        setExportStatusText(null);
+        setIsExporting(false);
+        setExportProgress(1);
+      };
+
+      setIsExporting(true);
+      setExportStatusText(null);
+      setExportProgress(0);
+      timeRef.current = clipStart;
+      setCurrentTime(clipStart);
+      playingRef.current = true;
+      setIsPlaying(true);
+
+      if (hasAudio && audioRef.current) {
+        await audioRef.current.play();
+      }
+
+      recorder.start(200);
+
+      const checkStop = window.setInterval(() => {
+        if (!playingRef.current || timeRef.current >= clipEnd - 0.05) {
+          window.clearInterval(checkStop);
+          if (audioRef.current && !audioRef.current.paused) {
+            audioRef.current.pause();
+          }
+          playingRef.current = false;
+          setIsPlaying(false);
+          if (recorder.state === 'recording') {
+            recorder.stop();
+          }
+        }
+      }, 100);
+    } catch (err) {
+      playingRef.current = false;
+      setIsPlaying(false);
+      setIsExporting(false);
+      setExportError(err instanceof Error ? err.message : 'Gagal merekam video.');
+    }
+  };
+
+  return (
+    <div className="studio-shell">
+      <header className="studio-header">
+        <div className="brand">
+          <span className="brand-mark" aria-hidden="true" />
+          <h1>KINETIC // LIRIK STUDIO</h1>
+          {projectStatus && <span className="status-pill">{projectStatus}</span>}
+        </div>
+
+        <div className="header-actions">
+          <input
+            ref={projectFileRef}
+            type="file"
+            accept=".json,.lirikproj.json"
+            className="sr-only"
+            onChange={handleLoadProjectFile}
+          />
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => {
+              downloadProjectJson(settings, lyrics, layers);
+              setProjectStatus('Project disimpan (.json)');
+              window.setTimeout(() => setProjectStatus(null), 2400);
+            }}
+          >
+            Simpan Project
+          </button>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => projectFileRef.current?.click()}
+          >
+            Buka Project
+          </button>
+
+          <nav className="mobile-tabs" aria-label="Navigasi Panel Mobile">
+            <button
+              type="button"
+              className={mobileTab === 'lyrics' ? 'is-active' : ''}
+              onClick={() => setMobileTab('lyrics')}
+            >
+              Lirik
+            </button>
+            <button
+              type="button"
+              className={mobileTab === 'stage' ? 'is-active' : ''}
+              onClick={() => setMobileTab('stage')}
+            >
+              Stage
+            </button>
+            <button
+              type="button"
+              className={mobileTab === 'style' ? 'is-active' : ''}
+              onClick={() => setMobileTab('style')}
+            >
+              Panel
+            </button>
+          </nav>
+        </div>
+      </header>
+
+      <div className={`studio-workspace tab-${mobileTab}`}>
+        <LyricEditor
+          lyrics={lyrics}
+          currentTime={currentTime}
+          activeIndex={activeIndex}
+          isSyncMode={isSyncMode}
+          syncPointer={syncPointer}
+          audioName={audioName}
+          coverName={coverName}
+          onAudioUpload={handleAudioUpload}
+          onCoverUpload={handleCoverUpload}
+          onUpdateLyrics={handleUpdateLyrics}
+          onSeek={handleSeek}
+          onFitClipToLyrics={() => handleFitClipToLyrics(lyrics)}
+          onToggleSyncMode={() => {
+            setSyncPointer(0);
+            setIsSyncMode((v) => !v);
+          }}
+          onTapSync={handleTapSync}
+          onLoadSample={() => handleUpdateLyrics(SAMPLE_LYRICS, true)}
+        />
+
+        <StageCanvas
+          canvasRef={canvasRef}
+          aspectRatio={settings.aspectRatio}
+          beatMode={settings.beatMode}
+          hasAudio={Boolean(audioUrl)}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          clipStart={clipStart}
+          clipEnd={clipEnd}
+          followLyricsDuration={followLyricsDuration}
+          duration={duration}
+          beatLevel={beatLevel}
+          waveformPeaks={waveformPeaks}
+          lyrics={lyrics}
+          isExporting={isExporting}
+          isSyncMode={isSyncMode}
+          syncPointer={syncPointer}
+          totalLines={lyrics.length}
+          selectedLayer={selectedLayer}
+          onTogglePlay={handleTogglePlay}
+          onSeek={handleSeek}
+          onMoveLyricTime={handleMoveLyricTime}
+          onToggleFollowLyrics={() => setFollowLyricsDuration((v) => !v)}
+          onAspectChange={(ratio) => setSettings((s) => ({ ...s, aspectRatio: ratio }))}
+          onBeatModeChange={(beatMode) => setSettings((s) => ({ ...s, beatMode }))}
+          onDropMediaOnStage={handleAddMediaLayer}
+          onDragSelectedLayer={(x, y) => {
+            if (selectedLayerId) {
+              handleUpdateLayer(selectedLayerId, { x, y });
+            }
+          }}
+        />
+
+        <InspectorPanel
+          settings={settings}
+          layers={layers}
+          selectedLayerId={selectedLayerId}
+          isExporting={isExporting}
+          exportStatusText={exportStatusText}
+          exportProgress={exportProgress}
+          exportUrl={exportUrl}
+          exportExt={exportExt}
+          exportHasAudio={exportHasAudio}
+          exportError={exportError}
+          onChangeSettings={(patch) => setSettings((s) => ({ ...s, ...patch }))}
+          onChangeFx={(patch: Partial<PostFxSettings>) =>
+            setSettings((s) => ({ ...s, fx: { ...s.fx, ...patch } }))
+          }
+          onApplyTemplate={handleApplyTemplate}
+          onSelectLayer={setSelectedLayerId}
+          onUpdateLayer={handleUpdateLayer}
+          onMoveLayer={handleMoveLayer}
+          onDeleteLayer={handleDeleteLayer}
+          onAddMediaLayer={(file) => handleAddMediaLayer(file, 0, 0)}
+          onAddVisualizerLayer={handleAddVisualizerLayer}
+          onReplaceLayerAsset={handleReplaceLayerAsset}
+          onStartExport={handleStartExport}
+        />
+      </div>
+
+      <audio
+        ref={audioRef}
+        src={audioUrl ?? undefined}
+        onLoadedMetadata={(e) => setAudioDuration(e.currentTarget.duration)}
+        className="sr-only"
+      />
+    </div>
+  );
+};
+
+export default App;

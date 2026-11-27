@@ -1,0 +1,7 @@
+node_modules/
+dist/
+IDEextension/
+.DS_Store
+*.log
+*.mp4
+*.webm

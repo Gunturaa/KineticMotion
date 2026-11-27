@@ -1,0 +1,975 @@
+import React, { useRef, useState } from 'react';
+import { MOTION_TEMPLATES } from '../templates';
+import {
+  BeatMode,
+  ExportFormat,
+  ExportFps,
+  ExportResolution,
+  ImageZoomMode,
+  LayerItem,
+  LyricFontId,
+  MotionTemplate,
+  PALETTES,
+  PaletteId,
+  PostFxSettings,
+  ProjectSettings,
+  StylePresetId,
+  VisualizerStyle,
+} from '../types';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  EyeIcon,
+  EyeOffIcon,
+  ImageIcon,
+  PlusIcon,
+  RecordIcon,
+  TrashIcon,
+  UploadIcon,
+} from './Icons';
+
+type InspectorTab = 'templates' | 'layers' | 'style';
+
+interface InspectorPanelProps {
+  settings: ProjectSettings;
+  layers: LayerItem[];
+  selectedLayerId: string | null;
+  isExporting: boolean;
+  exportStatusText: string | null;
+  exportProgress: number;
+  exportUrl: string | null;
+  exportExt: string;
+  exportHasAudio: boolean;
+  exportError: string | null;
+  onChangeSettings: (patch: Partial<ProjectSettings>) => void;
+  onChangeFx: (patch: Partial<PostFxSettings>) => void;
+  onApplyTemplate: (template: MotionTemplate) => void;
+  onSelectLayer: (id: string) => void;
+  onUpdateLayer: (id: string, patch: Partial<LayerItem>) => void;
+  onMoveLayer: (id: string, direction: 'up' | 'down') => void;
+  onDeleteLayer: (id: string) => void;
+  onAddMediaLayer: (file: File) => void;
+  onAddVisualizerLayer: () => void;
+  onReplaceLayerAsset: (id: string, file: File) => void;
+  onStartExport: () => void;
+}
+
+const PRESETS: { id: StylePresetId; name: string }[] = [
+  { id: 'code-rain', name: 'Code Rain IDE' },
+  { id: 'macos-vscode', name: 'macOS VS Code' },
+  { id: 'macos-terminal', name: 'macOS Terminal Zsh' },
+  { id: 'macos-spotlight', name: 'macOS Spotlight ⌘K' },
+  { id: 'macos-finder', name: 'macOS Finder Folders' },
+  { id: 'git-diff', name: 'Git Diff Commit' },
+  { id: 'nvim-crt', name: 'Neovim CRT Matrix' },
+  { id: 'json-api', name: 'JSON API Stream' },
+  { id: 'build-log', name: 'CI Build Runner' },
+  { id: 'notebook-cell', name: 'macOS Jupyter Cell' },
+  { id: 'spotify-lyrics', name: 'Spotify Camera Lyrics' },
+  { id: 'collage-whip', name: 'Collage Whip-Pan' },
+  { id: 'pop-starburst', name: 'Pop-Punk Starburst' },
+  { id: 'polaroid-cinema', name: 'Polaroid Cinema' },
+  { id: 'chat-os-pop', name: 'Chat & OS Pop' },
+  { id: 'camera-stack', name: '3D Camera Stack' },
+  { id: 'threshold-glitch', name: 'Threshold Glitch' },
+  { id: 'swiss-kinetic', name: 'Swiss Kinetic' },
+];
+
+const FONTS: LyricFontId[] = [
+  'Archivo Black',
+  'Syne',
+  'Bebas Neue',
+  'Instrument Serif',
+  'JetBrains Mono',
+];
+
+const ZOOM_MODES: { id: ImageZoomMode; label: string }[] = [
+  { id: 'beat-pump', label: 'Beat Zoom In / Out' },
+  { id: 'zoom-in', label: 'Smooth Zoom In + Beat' },
+  { id: 'zoom-out', label: 'Smooth Zoom Out + Beat' },
+  { id: 'static', label: 'Diam (Tanpa Zoom)' },
+];
+
+const VIS_STYLES: { id: VisualizerStyle; label: string }[] = [
+  { id: 'bars', label: 'Spectrum Bars' },
+  { id: 'wave', label: 'Oscilloscope Wave' },
+  { id: 'ring', label: 'Circular Ring' },
+];
+
+export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  settings,
+  layers,
+  selectedLayerId,
+  isExporting,
+  exportStatusText,
+  exportProgress,
+  exportUrl,
+  exportExt,
+  exportHasAudio,
+  exportError,
+  onChangeSettings,
+  onChangeFx,
+  onApplyTemplate,
+  onSelectLayer,
+  onUpdateLayer,
+  onMoveLayer,
+  onDeleteLayer,
+  onAddMediaLayer,
+  onAddVisualizerLayer,
+  onReplaceLayerAsset,
+  onStartExport,
+}) => {
+  const [activeTab, setActiveTab] = useState<InspectorTab>('templates');
+  const [templateFilter, setTemplateFilter] = useState<'all' | 'coding' | 'kinetic'>('all');
+  const [dragLayerId, setDragLayerId] = useState<string | null>(null);
+  const [isDropZoneHover, setIsDropZoneHover] = useState(false);
+  const tapTimesRef = useRef<number[]>([]);
+
+  const addImageRef = useRef<HTMLInputElement>(null);
+  const addVideoRef = useRef<HTMLInputElement>(null);
+  const replaceFileRef = useRef<HTMLInputElement>(null);
+  const replaceTargetRef = useRef<string | null>(null);
+
+  const selectedLayer = layers.find((l) => l.id === selectedLayerId) ?? null;
+  const displayLayers = [...layers].reverse();
+
+  const triggerReplaceAsset = (layerId: string) => {
+    replaceTargetRef.current = layerId;
+    replaceFileRef.current?.click();
+  };
+
+  const handleTapBpm = () => {
+    const now = performance.now();
+    const recent = tapTimesRef.current.filter((t) => now - t < 3000);
+    recent.push(now);
+    tapTimesRef.current = recent.slice(-6);
+    if (recent.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < recent.length; i++) {
+        sum += recent[i] - recent[i - 1];
+      }
+      const avgMs = sum / (recent.length - 1);
+      const bpm = Math.max(60, Math.min(190, Math.round(60000 / avgMs)));
+      onChangeSettings({ bpm });
+    }
+  };
+
+  return (
+    <aside className="panel panel-right" aria-label="Template, Layer, dan Gaya">
+      <div className="inspector-tabs" role="tablist" aria-label="Mode Inspector">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'templates'}
+          className={activeTab === 'templates' ? 'is-active' : ''}
+          onClick={() => setActiveTab('templates')}
+        >
+          Template
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'layers'}
+          className={activeTab === 'layers' ? 'is-active' : ''}
+          onClick={() => setActiveTab('layers')}
+        >
+          Layer ({layers.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'style'}
+          className={activeTab === 'style' ? 'is-active' : ''}
+          onClick={() => setActiveTab('style')}
+        >
+          FX & Style
+        </button>
+      </div>
+
+      <div className="inspector-body">
+        {activeTab === 'templates' && (
+          <div className="panel-section">
+            <div className="section-head">
+              <h2>Pilih Template Motion</h2>
+            </div>
+
+            <div className="segmented-control" role="group" aria-label="Filter Kategori Template">
+              <button
+                type="button"
+                className={templateFilter === 'all' ? 'is-active' : ''}
+                onClick={() => setTemplateFilter('all')}
+              >
+                Semua ({MOTION_TEMPLATES.length})
+              </button>
+              <button
+                type="button"
+                className={templateFilter === 'coding' ? 'is-active' : ''}
+                onClick={() => setTemplateFilter('coding')}
+              >
+                Coding (10)
+              </button>
+              <button
+                type="button"
+                className={templateFilter === 'kinetic' ? 'is-active' : ''}
+                onClick={() => setTemplateFilter('kinetic')}
+              >
+                Kinetic
+              </button>
+            </div>
+
+            <div className="template-list">
+              {MOTION_TEMPLATES.filter((t) => templateFilter === 'all' || t.category === templateFilter).map((tpl) => {
+                const isActive = settings.templateId === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    className={`template-card ${isActive ? 'is-active' : ''}`}
+                    onClick={() => onApplyTemplate(tpl)}
+                  >
+                    <div className="template-top">
+                      <span className="template-name">{tpl.name}</span>
+                      <span className="template-tag">{tpl.tag}</span>
+                    </div>
+                    <span className="template-desc">{tpl.description}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'layers' && (
+          <>
+            <div className="panel-section">
+              <input
+                ref={addImageRef}
+                type="file"
+                accept="image/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onAddMediaLayer(file);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={addVideoRef}
+                type="file"
+                accept="video/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onAddMediaLayer(file);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={replaceFileRef}
+                type="file"
+                accept="image/*,video/*"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file && replaceTargetRef.current) {
+                    onReplaceLayerAsset(replaceTargetRef.current, file);
+                  }
+                  e.target.value = '';
+                }}
+              />
+
+              <div
+                className={`asset-dropzone ${isDropZoneHover ? 'is-hover' : ''}`}
+                onDragOver={(e) => {
+                  if (e.dataTransfer.types.includes('Files')) {
+                    e.preventDefault();
+                    setIsDropZoneHover(true);
+                  }
+                }}
+                onDragLeave={() => setIsDropZoneHover(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setIsDropZoneHover(false);
+                  const file = e.dataTransfer.files?.[0];
+                  if (file && (file.type.startsWith('image/') || file.type.startsWith('video/'))) {
+                    onAddMediaLayer(file);
+                  }
+                }}
+              >
+                <ImageIcon size={18} />
+                <span>Tarik gambar atau video (.mp4) ke sini</span>
+                <div className="add-layer-row">
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => addImageRef.current?.click()}
+                  >
+                    <PlusIcon size={12} />
+                    <span>Gambar</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => addVideoRef.current?.click()}
+                  >
+                    <PlusIcon size={12} />
+                    <span>Video</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={onAddVisualizerLayer}
+                  >
+                    <PlusIcon size={12} />
+                    <span>Visualizer</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="panel-section">
+              <div className="section-head">
+                <h2>Urutan Layer (Atas ke Bawah)</h2>
+              </div>
+
+              <div className="layer-list" role="list">
+                {displayLayers.map((layer, dispIdx) => {
+                  const isSelected = layer.id === selectedLayerId;
+                  const isDropTarget = dragLayerId === layer.id;
+                  const isMedia = layer.type === 'image' || layer.type === 'video';
+                  const isDeletable = isMedia || layer.type === 'visualizer';
+
+                  return (
+                    <div
+                      key={layer.id}
+                      role="listitem"
+                      className={`layer-card ${isSelected ? 'is-selected' : ''} ${isDropTarget ? 'is-drop-target' : ''}`}
+                      onDragOver={(e) => {
+                        if (isMedia && e.dataTransfer.types.includes('Files')) {
+                          e.preventDefault();
+                          setDragLayerId(layer.id);
+                        }
+                      }}
+                      onDragLeave={() => setDragLayerId(null)}
+                      onDrop={(e) => {
+                        if (!isMedia) return;
+                        e.preventDefault();
+                        setDragLayerId(null);
+                        const file = e.dataTransfer.files?.[0];
+                        if (file && (file.type.startsWith('image/') || file.type.startsWith('video/'))) {
+                          onReplaceLayerAsset(layer.id, file);
+                        }
+                      }}
+                    >
+                      <div className="layer-row">
+                        <button
+                          type="button"
+                          className="btn-layer-vis"
+                          aria-label={layer.visible ? `Sembunyikan ${layer.name}` : `Tampilkan ${layer.name}`}
+                          onClick={() => onUpdateLayer(layer.id, { visible: !layer.visible })}
+                        >
+                          {layer.visible ? <EyeIcon size={14} /> : <EyeOffIcon size={14} />}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="layer-select-btn"
+                          onClick={() => onSelectLayer(layer.id)}
+                        >
+                          {layer.type === 'image' && layer.assetSrc && (
+                            <img src={layer.assetSrc} alt="" className="layer-thumb" />
+                          )}
+                          {layer.type === 'video' && (
+                            <span className="layer-badge-mini">MP4</span>
+                          )}
+                          {layer.type === 'visualizer' && (
+                            <span className="layer-badge-mini">EQ</span>
+                          )}
+                          <span className="layer-meta">
+                            <span className="layer-name">{layer.name}</span>
+                            <span className="layer-type">
+                              {isMedia
+                                ? layer.assetName || `${layer.type.toUpperCase()} Asset`
+                                : layer.type === 'visualizer'
+                                  ? (layer.visualizerStyle ?? 'bars').toUpperCase()
+                                  : layer.type.toUpperCase()}
+                            </span>
+                          </span>
+                        </button>
+
+                        <div className="layer-actions">
+                          <button
+                            type="button"
+                            className="btn-mini-icon"
+                            aria-label={`Naikkan ${layer.name}`}
+                            disabled={dispIdx === 0}
+                            onClick={() => onMoveLayer(layer.id, 'up')}
+                          >
+                            <ArrowUpIcon size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-mini-icon"
+                            aria-label={`Turunkan ${layer.name}`}
+                            disabled={dispIdx === displayLayers.length - 1}
+                            onClick={() => onMoveLayer(layer.id, 'down')}
+                          >
+                            <ArrowDownIcon size={13} />
+                          </button>
+                          {isDeletable && (
+                            <button
+                              type="button"
+                              className="btn-mini-icon danger"
+                              aria-label={`Hapus ${layer.name}`}
+                              onClick={() => onDeleteLayer(layer.id)}
+                            >
+                              <TrashIcon size={13} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {isMedia && (
+                        <div className="layer-asset-bar">
+                          <button
+                            type="button"
+                            className="btn-replace-asset"
+                            onClick={() => triggerReplaceAsset(layer.id)}
+                          >
+                            <UploadIcon size={12} />
+                            <span>Ganti Asset / Drop File</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {selectedLayer && (
+              <div className="panel-section">
+                <div className="section-head">
+                  <h2>Transform: {selectedLayer.name}</h2>
+                </div>
+
+                <div className="slider-stack">
+                  {(selectedLayer.type === 'image' || selectedLayer.type === 'video') && (
+                    <div className="field-group">
+                      <label htmlFor="layer-zoom-mode" className="field-label">Animasi Zoom</label>
+                      <select
+                        id="layer-zoom-mode"
+                        value={selectedLayer.zoomMode ?? 'beat-pump'}
+                        onChange={(e) =>
+                          onUpdateLayer(selectedLayer.id, { zoomMode: e.target.value as ImageZoomMode })
+                        }
+                      >
+                        {ZOOM_MODES.map((zm) => (
+                          <option key={zm.id} value={zm.id}>{zm.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {selectedLayer.type === 'visualizer' && (
+                    <div className="field-group">
+                      <label htmlFor="vis-style" className="field-label">Gaya Audio Visualizer</label>
+                      <select
+                        id="vis-style"
+                        value={selectedLayer.visualizerStyle ?? 'bars'}
+                        onChange={(e) =>
+                          onUpdateLayer(selectedLayer.id, { visualizerStyle: e.target.value as VisualizerStyle })
+                        }
+                      >
+                        {VIS_STYLES.map((vs) => (
+                          <option key={vs.id} value={vs.id}>{vs.label}</option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {selectedLayer.type === 'video' && (
+                    <>
+                      <label className="slider-row">
+                        <span>Video Blur ({selectedLayer.videoBlur ?? 0}px)</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={16}
+                          step={1}
+                          value={selectedLayer.videoBlur ?? 0}
+                          onChange={(e) =>
+                            onUpdateLayer(selectedLayer.id, { videoBlur: parseInt(e.target.value, 10) })
+                          }
+                        />
+                      </label>
+                      <label className="slider-row">
+                        <span>Gelapkan Video ({Math.round((selectedLayer.videoDim ?? 0.35) * 100)}%)</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={0.85}
+                          step={0.05}
+                          value={selectedLayer.videoDim ?? 0.35}
+                          onChange={(e) =>
+                            onUpdateLayer(selectedLayer.id, { videoDim: parseFloat(e.target.value) })
+                          }
+                        />
+                      </label>
+                    </>
+                  )}
+
+                  <label className="slider-row">
+                    <span>Opacity ({Math.round(selectedLayer.opacity * 100)}%)</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={selectedLayer.opacity}
+                      onChange={(e) =>
+                        onUpdateLayer(selectedLayer.id, { opacity: parseFloat(e.target.value) })
+                      }
+                    />
+                  </label>
+
+                  {selectedLayer.type !== 'background' && selectedLayer.type !== 'hud' && (
+                    <>
+                      <label className="slider-row">
+                        <span>Posisi X ({Math.round(selectedLayer.x * 100)}%)</span>
+                        <input
+                          type="range"
+                          min={-0.5}
+                          max={0.5}
+                          step={0.01}
+                          value={selectedLayer.x}
+                          onChange={(e) =>
+                            onUpdateLayer(selectedLayer.id, { x: parseFloat(e.target.value) })
+                          }
+                        />
+                      </label>
+
+                      <label className="slider-row">
+                        <span>Posisi Y ({Math.round(selectedLayer.y * 100)}%)</span>
+                        <input
+                          type="range"
+                          min={-0.5}
+                          max={0.5}
+                          step={0.01}
+                          value={selectedLayer.y}
+                          onChange={(e) =>
+                            onUpdateLayer(selectedLayer.id, { y: parseFloat(e.target.value) })
+                          }
+                        />
+                      </label>
+
+                      <label className="slider-row">
+                        <span>Scale ({Math.round(selectedLayer.scale * 100)}%)</span>
+                        <input
+                          type="range"
+                          min={0.25}
+                          max={2.2}
+                          step={0.05}
+                          value={selectedLayer.scale}
+                          onChange={(e) =>
+                            onUpdateLayer(selectedLayer.id, { scale: parseFloat(e.target.value) })
+                          }
+                        />
+                      </label>
+
+                      <label className="slider-row">
+                        <span>Rotasi ({selectedLayer.rotation} deg)</span>
+                        <input
+                          type="range"
+                          min={-180}
+                          max={180}
+                          step={1}
+                          value={selectedLayer.rotation}
+                          onChange={(e) =>
+                            onUpdateLayer(selectedLayer.id, { rotation: parseInt(e.target.value, 10) })
+                          }
+                        />
+                      </label>
+
+                      <label className="toggle-row">
+                        <input
+                          type="checkbox"
+                          checked={selectedLayer.beatReact}
+                          onChange={(e) =>
+                            onUpdateLayer(selectedLayer.id, { beatReact: e.target.checked })
+                          }
+                        />
+                        <span>Ikuti Audio & BPM Beat</span>
+                      </label>
+
+                      {selectedLayer.type === 'image' && (
+                        <label className="toggle-row">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedLayer.polaroidFrame)}
+                            onChange={(e) =>
+                              onUpdateLayer(selectedLayer.id, { polaroidFrame: e.target.checked })
+                            }
+                          />
+                          <span>Bingkai Polaroid</span>
+                        </label>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {activeTab === 'style' && (
+          <>
+            <div className="panel-section">
+              <div className="section-head">
+                <h2>Post-Processing FX</h2>
+              </div>
+
+              <div className="slider-stack">
+                <label className="slider-row">
+                  <span>Film Grain ({Math.round(settings.fx.grain * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.fx.grain}
+                    onChange={(e) => onChangeFx({ grain: parseFloat(e.target.value) })}
+                  />
+                </label>
+
+                <label className="slider-row">
+                  <span>RGB Chromatic Split ({Math.round(settings.fx.rgbSplit * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.fx.rgbSplit}
+                    onChange={(e) => onChangeFx({ rgbSplit: parseFloat(e.target.value) })}
+                  />
+                </label>
+
+                <label className="slider-row">
+                  <span>Soft Bloom ({Math.round(settings.fx.bloom * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.fx.bloom}
+                    onChange={(e) => onChangeFx({ bloom: parseFloat(e.target.value) })}
+                  />
+                </label>
+
+                <label className="slider-row">
+                  <span>CRT Scanlines ({Math.round(settings.fx.scanlines * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.fx.scanlines}
+                    onChange={(e) => onChangeFx({ scanlines: parseFloat(e.target.value) })}
+                  />
+                </label>
+
+                <label className="slider-row">
+                  <span>Vignette ({Math.round(settings.fx.vignette * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={settings.fx.vignette}
+                    onChange={(e) => onChangeFx({ vignette: parseFloat(e.target.value) })}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div className="panel-section">
+              <div className="section-head">
+                <h2>Mode Beat & Zoom</h2>
+                {settings.beatMode === 'bpm' && (
+                  <button type="button" className="btn-ghost" onClick={handleTapBpm}>
+                    Tap BPM
+                  </button>
+                )}
+              </div>
+
+              <div className="segmented-control" role="group" aria-label="Pilih Mode Beat">
+                {(
+                  [
+                    { id: 'none', label: 'No Beat' },
+                    { id: 'audio', label: 'Sesuai Musik' },
+                    { id: 'bpm', label: 'BPM Manual' },
+                  ] as { id: BeatMode; label: string }[]
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={settings.beatMode === m.id ? 'is-active' : ''}
+                    onClick={() => onChangeSettings({ beatMode: m.id })}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="slider-stack">
+                {settings.beatMode === 'bpm' && (
+                  <label className="slider-row">
+                    <span>Tempo Beat ({settings.bpm} BPM)</span>
+                    <input
+                      type="range"
+                      min={60}
+                      max={190}
+                      step={1}
+                      value={settings.bpm}
+                      onChange={(e) => onChangeSettings({ bpm: parseInt(e.target.value, 10) })}
+                    />
+                  </label>
+                )}
+
+                {settings.beatMode !== 'none' && (
+                  <>
+                    <label className="slider-row">
+                      <span>Kekuatan Zoom In / Out ({Math.round(settings.beatZoomStrength * 100)}%)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={2.0}
+                        step={0.05}
+                        value={settings.beatZoomStrength}
+                        onChange={(e) => onChangeSettings({ beatZoomStrength: parseFloat(e.target.value) })}
+                      />
+                    </label>
+
+                    <label className="slider-row">
+                      <span>Sensitivitas Bass ({Math.round(settings.audioReactivity * 100)}%)</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1.8}
+                        step={0.05}
+                        value={settings.audioReactivity}
+                        onChange={(e) => onChangeSettings({ audioReactivity: parseFloat(e.target.value) })}
+                      />
+                    </label>
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="panel-section">
+              <div className="section-head">
+                <h2>Metadata, Font & Palet</h2>
+              </div>
+
+              <div className="field-stack">
+                <div className="field-group">
+                  <label htmlFor="track-title" className="field-label">Judul Lagu</label>
+                  <input
+                    id="track-title"
+                    type="text"
+                    value={settings.title}
+                    onChange={(e) => onChangeSettings({ title: e.target.value })}
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="track-artist" className="field-label">Artis</label>
+                  <input
+                    id="track-artist"
+                    type="text"
+                    value={settings.artist}
+                    onChange={(e) => onChangeSettings({ artist: e.target.value })}
+                  />
+                </div>
+                <div className="field-group">
+                  <label htmlFor="motion-preset" className="field-label">Engine Animasi Lirik</label>
+                  <select
+                    id="motion-preset"
+                    value={settings.preset}
+                    onChange={(e) => onChangeSettings({ preset: e.target.value as StylePresetId })}
+                  >
+                    {PRESETS.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <label htmlFor="lyric-font" className="field-label">Font Lirik</label>
+                  <select
+                    id="lyric-font"
+                    value={settings.font}
+                    onChange={(e) => onChangeSettings({ font: e.target.value as LyricFontId })}
+                  >
+                    {FONTS.map((f) => (
+                      <option key={f} value={f}>{f}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="field-group">
+                  <span className="field-label">Palet Warna</span>
+                  <div className="palette-grid">
+                    {(Object.keys(PALETTES) as PaletteId[]).map((pid) => {
+                      const pal = PALETTES[pid];
+                      const active = settings.palette === pid;
+                      return (
+                        <button
+                          key={pid}
+                          type="button"
+                          className={`palette-chip ${active ? 'is-active' : ''}`}
+                          onClick={() => onChangeSettings({ palette: pid })}
+                        >
+                          <span className="swatch" style={{ background: pal.accent }} />
+                          <span>{pal.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <label className="slider-row">
+                  <span>Ukuran Teks ({Math.round(settings.fontSizeScale * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0.7}
+                    max={1.35}
+                    step={0.05}
+                    value={settings.fontSizeScale}
+                    onChange={(e) => onChangeSettings({ fontSizeScale: parseFloat(e.target.value) })}
+                  />
+                </label>
+
+                <label className="slider-row">
+                  <span>Intensitas Kamera ({Math.round(settings.motionIntensity * 100)}%)</span>
+                  <input
+                    type="range"
+                    min={0.2}
+                    max={1.5}
+                    step={0.05}
+                    value={settings.motionIntensity}
+                    onChange={(e) => onChangeSettings({ motionIntensity: parseFloat(e.target.value) })}
+                  />
+                </label>
+              </div>
+
+              <div className="toggle-stack">
+                <label className="toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={settings.motionBlur}
+                    onChange={(e) => onChangeSettings({ motionBlur: e.target.checked })}
+                  />
+                  <span>Directional Motion Blur & Depth</span>
+                </label>
+
+                <label className="toggle-row">
+                  <input
+                    type="checkbox"
+                    checked={settings.longShadow}
+                    onChange={(e) => onChangeSettings({ longShadow: e.target.checked })}
+                  />
+                  <span>Long 3D Extruded Shadow</span>
+                </label>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="panel-section export-section">
+        <div className="export-opts-row">
+          <select
+            aria-label="Resolusi Export"
+            value={settings.exportConfig.resolution}
+            disabled={isExporting}
+            onChange={(e) =>
+              onChangeSettings({
+                exportConfig: {
+                  ...settings.exportConfig,
+                  resolution: e.target.value as ExportResolution,
+                },
+              })
+            }
+          >
+            <option value="1080p">1080p</option>
+            <option value="720p">720p</option>
+          </select>
+
+          <select
+            aria-label="Frame Rate Export"
+            value={settings.exportConfig.fps}
+            disabled={isExporting}
+            onChange={(e) =>
+              onChangeSettings({
+                exportConfig: {
+                  ...settings.exportConfig,
+                  fps: parseInt(e.target.value, 10) as ExportFps,
+                },
+              })
+            }
+          >
+            <option value={60}>60 fps</option>
+            <option value={30}>30 fps</option>
+          </select>
+
+          <select
+            aria-label="Format Video Export"
+            value={settings.exportConfig.format}
+            disabled={isExporting}
+            onChange={(e) =>
+              onChangeSettings({
+                exportConfig: {
+                  ...settings.exportConfig,
+                  format: e.target.value as ExportFormat,
+                },
+              })
+            }
+          >
+            <option value="mp4">MP4 (H.264 + MP3)</option>
+            <option value="webm">WebM</option>
+          </select>
+        </div>
+
+        <button
+          type="button"
+          className="btn-export"
+          disabled={isExporting}
+          onClick={onStartExport}
+        >
+          <RecordIcon size={15} />
+          <span>
+            {isExporting
+              ? exportStatusText ?? `Merekam (${Math.round(exportProgress * 100)}%)...`
+              : `Export ${settings.exportConfig.format === 'webm' ? 'WebM' : 'MP4'} (${settings.exportConfig.resolution} ${settings.exportConfig.fps}fps)`}
+          </span>
+        </button>
+
+        {exportError && (
+          <p className="export-error" role="alert">
+            {exportError}
+          </p>
+        )}
+
+        {exportUrl && !isExporting && (
+          <a
+            href={exportUrl}
+            download={`${settings.title.toLowerCase().replace(/\s+/g, '-') || 'lyric-motion'}.${exportExt}`}
+            className="btn-download"
+          >
+            Unduh Video (.{exportExt}{exportHasAudio ? ' + Audio' : ''})
+          </a>
+        )}
+      </div>
+    </aside>
+  );
+};

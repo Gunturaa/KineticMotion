@@ -1,0 +1,269 @@
+import { AudioMetrics, BeatMode } from '../types';
+
+const SPEC_BINS = 32;
+const WAVE_POINTS = 64;
+
+export async function decodeAudioWaveform(file: File, buckets = 160): Promise<number[]> {
+  try {
+    const arrayBuffer = await file.arrayBuffer();
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const tempCtx = new AudioCtx();
+    const audioBuffer = await tempCtx.decodeAudioData(arrayBuffer);
+    const channelData = audioBuffer.getChannelData(0);
+    const blockSize = Math.max(1, Math.floor(channelData.length / buckets));
+    const peaks: number[] = [];
+    let maxPeak = 0.01;
+
+    for (let i = 0; i < buckets; i++) {
+      const start = i * blockSize;
+      const end = Math.min(channelData.length, start + blockSize);
+      let sumSq = 0;
+      const step = Math.max(1, Math.floor((end - start) / 64));
+      let count = 0;
+      for (let j = start; j < end; j += step) {
+        const v = channelData[j];
+        sumSq += v * v;
+        count++;
+      }
+      const rms = Math.sqrt(sumSq / Math.max(1, count));
+      peaks.push(rms);
+      if (rms > maxPeak) maxPeak = rms;
+    }
+
+    await tempCtx.close();
+    return peaks.map((p) => Math.min(1, p / maxPeak));
+  } catch {
+    return [];
+  }
+}
+
+export class AudioEngine {
+  private ctx: AudioContext | null = null;
+  private analyser: AnalyserNode | null = null;
+  private source: MediaElementAudioSourceNode | null = null;
+  private exportGain: GainNode | null = null;
+  private destNode: MediaStreamAudioDestinationNode | null = null;
+  private freqData: Uint8Array<ArrayBuffer> | null = null;
+  private timeData: Uint8Array<ArrayBuffer> | null = null;
+  private bassHistory: number[] = [];
+  private lastBass = 0;
+  private audioBeatHit = 0;
+  private audioBeatCount = 0;
+  private lastOnsetMs = 0;
+  private connectedEl: HTMLAudioElement | null = null;
+
+  public attach(audioEl: HTMLAudioElement): void {
+    if (this.connectedEl === audioEl && this.ctx) return;
+
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+    }
+
+    if (!this.source) {
+      this.source = this.ctx.createMediaElementSource(audioEl);
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.65;
+      this.exportGain = this.ctx.createGain();
+      this.exportGain.gain.value = 1.0;
+      this.destNode = this.ctx.createMediaStreamDestination();
+
+      // Playback + real-time analysis path
+      this.source.connect(this.analyser);
+      this.analyser.connect(this.ctx.destination);
+
+      // Direct clean export path straight from source to MediaStreamDestination
+      this.source.connect(this.exportGain);
+      this.exportGain.connect(this.destNode);
+
+      this.freqData = new Uint8Array(this.analyser.frequencyBinCount);
+      this.timeData = new Uint8Array(this.analyser.fftSize);
+      this.connectedEl = audioEl;
+    }
+  }
+
+  public async resume(): Promise<void> {
+    if (this.ctx && this.ctx.state === 'suspended') {
+      await this.ctx.resume();
+    }
+  }
+
+  public getStreamDestination(): MediaStream | null {
+    return this.destNode ? this.destNode.stream : null;
+  }
+
+  private buildSyntheticSpectrum(time: number, pulse: number): { spectrum: number[]; waveform: number[] } {
+    const spectrum: number[] = [];
+    for (let i = 0; i < SPEC_BINS; i++) {
+      const f = i / SPEC_BINS;
+      const val =
+        (0.18 + pulse * 0.72 * (1 - f * 0.6)) *
+        (0.55 + 0.45 * Math.sin(time * (4.5 + i * 0.7) + i * 1.3));
+      spectrum.push(Math.max(0.05, Math.min(1, val)));
+    }
+    const waveform: number[] = [];
+    for (let i = 0; i < WAVE_POINTS; i++) {
+      const x = (i / WAVE_POINTS) * Math.PI * 4;
+      const amp = 0.14 + pulse * 0.55;
+      waveform.push(Math.sin(x + time * 8) * amp * Math.cos(x * 0.35 - time * 3));
+    }
+    return { spectrum, waveform };
+  }
+
+  private readLiveSpectrum(): { spectrum: number[]; waveform: number[] } {
+    const spectrum: number[] = new Array(SPEC_BINS).fill(0);
+    const waveform: number[] = new Array(WAVE_POINTS).fill(0);
+    if (!this.analyser || !this.freqData || !this.timeData) {
+      return { spectrum, waveform };
+    }
+    this.analyser.getByteFrequencyData(this.freqData);
+    this.analyser.getByteTimeDomainData(this.timeData);
+
+    const usableFreq = Math.floor(this.freqData.length * 0.72);
+    for (let i = 0; i < SPEC_BINS; i++) {
+      const idx = Math.floor((i / SPEC_BINS) * usableFreq);
+      spectrum[i] = this.freqData[idx] / 255;
+    }
+    for (let i = 0; i < WAVE_POINTS; i++) {
+      const idx = Math.floor((i / WAVE_POINTS) * this.timeData.length);
+      waveform[i] = (this.timeData[idx] - 128) / 128;
+    }
+    return { spectrum, waveform };
+  }
+
+  public sampleMetrics(
+    isPlaying: boolean,
+    currentTime: number,
+    bpm: number,
+    beatMode: BeatMode
+  ): AudioMetrics {
+    const hasLiveAudio = Boolean(isPlaying && this.analyser && this.freqData && this.timeData);
+
+    // Mode: No Beat (clean smooth motion without beat kicks/shakes, visualizer still reads live audio gently)
+    if (beatMode === 'none') {
+      this.audioBeatHit = 0;
+      const vis = hasLiveAudio
+        ? this.readLiveSpectrum()
+        : {
+            spectrum: new Array(SPEC_BINS).fill(0.08),
+            waveform: new Array(WAVE_POINTS).fill(0),
+          };
+      return {
+        bass: 0,
+        mid: 0,
+        energy: 0,
+        beatHit: 0,
+        beatPhase: 0,
+        beatCount: 0,
+        beatSigned: 1,
+        spectrum: vis.spectrum,
+        waveform: vis.waveform,
+      };
+    }
+
+    // Mode: BPM Clock
+    if (beatMode === 'bpm') {
+      const safeBpm = Math.max(40, Math.min(220, bpm || 124));
+      const beatsPerSec = safeBpm / 60;
+      const totalBeats = Math.max(0, currentTime * beatsPerSec);
+      const beatCount = Math.floor(totalBeats);
+      const beatPhase = totalBeats - beatCount;
+      const beatSigned = beatCount % 2 === 0 ? 1 : -1;
+      const bpmPulse = isPlaying ? Math.pow(Math.max(0, 1 - beatPhase * 1.45), 2.6) : 0;
+
+      const vis = hasLiveAudio
+        ? this.readLiveSpectrum()
+        : this.buildSyntheticSpectrum(currentTime, isPlaying ? bpmPulse : 0.15);
+
+      return {
+        bass: bpmPulse * 0.78,
+        mid: isPlaying ? Math.pow(Math.max(0, 1 - ((beatPhase + 0.5) % 1) * 1.8), 2) * 0.5 : 0,
+        energy: bpmPulse * 0.7,
+        beatHit: bpmPulse,
+        beatPhase,
+        beatCount,
+        beatSigned,
+        spectrum: vis.spectrum,
+        waveform: vis.waveform,
+      };
+    }
+
+    // Mode: Audio Synced
+    if (!hasLiveAudio || !this.analyser || !this.freqData) {
+      this.audioBeatHit *= 0.8;
+      return {
+        bass: 0,
+        mid: 0,
+        energy: 0,
+        beatHit: this.audioBeatHit > 0.01 ? this.audioBeatHit : 0,
+        beatPhase: 0,
+        beatCount: this.audioBeatCount,
+        beatSigned: this.audioBeatCount % 2 === 0 ? 1 : -1,
+        spectrum: new Array(SPEC_BINS).fill(0.06),
+        waveform: new Array(WAVE_POINTS).fill(0),
+      };
+    }
+
+    const vis = this.readLiveSpectrum();
+    const len = this.freqData.length;
+
+    let bassSum = 0;
+    const bassEnd = Math.max(4, Math.floor(len * 0.12));
+    for (let i = 0; i < bassEnd; i++) {
+      bassSum += this.freqData[i];
+    }
+    const liveBass = bassSum / (bassEnd * 255);
+
+    let midSum = 0;
+    const midEnd = Math.floor(len * 0.48);
+    for (let i = bassEnd; i < midEnd; i++) {
+      midSum += this.freqData[i];
+    }
+    const liveMid = midSum / (Math.max(1, midEnd - bassEnd) * 255);
+
+    let totalSum = 0;
+    for (let i = 0; i < len; i++) {
+      totalSum += this.freqData[i];
+    }
+    const liveEnergy = totalSum / (len * 255);
+
+    this.bassHistory.push(liveBass);
+    if (this.bassHistory.length > 36) {
+      this.bassHistory.shift();
+    }
+    const avgBass =
+      this.bassHistory.reduce((acc, v) => acc + v, 0) / Math.max(1, this.bassHistory.length);
+
+    const flux = Math.max(0, liveBass - this.lastBass);
+    const nowMs = performance.now();
+    const isPeak = liveBass > avgBass * 1.18 + 0.045 && flux > 0.025;
+
+    if (isPeak && nowMs - this.lastOnsetMs > 150) {
+      this.lastOnsetMs = nowMs;
+      this.audioBeatCount += 1;
+      const strength = Math.min(1, 0.55 + flux * 4.2 + (liveBass - avgBass) * 2.2);
+      this.audioBeatHit = Math.max(this.audioBeatHit, strength);
+    } else {
+      this.audioBeatHit *= 0.84;
+    }
+
+    this.lastBass = liveBass;
+
+    return {
+      bass: liveBass,
+      mid: liveMid,
+      energy: liveEnergy,
+      beatHit: this.audioBeatHit > 0.01 ? this.audioBeatHit : 0,
+      beatPhase: 0,
+      beatCount: this.audioBeatCount,
+      beatSigned: this.audioBeatCount % 2 === 0 ? 1 : -1,
+      spectrum: vis.spectrum,
+      waveform: vis.waveform,
+    };
+  }
+}
