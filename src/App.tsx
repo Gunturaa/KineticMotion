@@ -1,10 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { CloudModal } from './components/CloudModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LyricEditor } from './components/LyricEditor';
 import { StageCanvas } from './components/StageCanvas';
 import { AudioEngine, decodeAudioWaveform } from './engine/audio';
 import { transcodeInBrowser } from './engine/ffmpegWasm';
 import { renderFrame } from './engine/renderer';
+import {
+  CloudProjectRecord,
+  loadCloudProject,
+  saveCloudProject,
+} from './lib/cloudProjects';
+import { supabase } from './lib/supabase';
 import { cloneTemplateLayers, MOTION_TEMPLATES } from './templates';
 import {
   DEFAULT_EXPORT_CONFIG,
@@ -128,9 +136,18 @@ export const App: React.FC = () => {
   const [hasMp4Server, setHasMp4Server] = useState<boolean>(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>('stage');
 
+  // Supabase Auth & Cloud Project state
+  const [user, setUser] = useState<User | null>(null);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
+  const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(null);
+  const [cloudAudioPath, setCloudAudioPath] = useState<string | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudBusyMessage, setCloudBusyMessage] = useState<string | null>(null);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const audioFileRef = useRef<File | null>(null);
+  const mediaFilesByLayerIdRef = useRef<Map<string, File>>(new Map());
   const projectFileRef = useRef<HTMLInputElement>(null);
   const audioEngineRef = useRef<AudioEngine>(new AudioEngine());
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
@@ -142,6 +159,24 @@ export const App: React.FC = () => {
 
   timeRef.current = currentTime;
   playingRef.current = isPlaying;
+
+  // Subscribe to Supabase Auth session state
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getUser().then(({ data }) => {
+      setUser(data.user ?? null);
+    });
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (!session?.user) {
+        setActiveCloudProjectId(null);
+        setCloudAudioPath(null);
+      }
+    });
+    return () => subscription.unsubscribe();
+  }, []);
 
   // Detect whether local/InstaBox ffmpeg MP4 server is available (static hosts like Vercel won't have /api/health)
   useEffect(() => {
@@ -259,6 +294,7 @@ export const App: React.FC = () => {
   const handleReplaceLayerAsset = useCallback((layerId: string, file: File) => {
     const isVideo = file.type.startsWith('video/');
     const url = URL.createObjectURL(file);
+    mediaFilesByLayerIdRef.current.set(layerId, file);
 
     if (isVideo) {
       const vid = document.createElement('video');
@@ -312,6 +348,7 @@ export const App: React.FC = () => {
     }
 
     const newId = `${isVideo ? 'vid' : 'img'}-${Date.now()}`;
+    mediaFilesByLayerIdRef.current.set(newId, file);
     const newLayer: LayerItem = {
       id: newId,
       name: file.name.replace(/\.[^/.]+$/, '').slice(0, 22) || (isVideo ? 'Video BG' : 'Image Asset'),
@@ -506,6 +543,72 @@ export const App: React.FC = () => {
       setIsSyncMode(false);
     }
   }, [lyrics.length, syncPointer]);
+
+  const handleSaveCloudProject = async (saveAsNew: boolean) => {
+    if (!user) return;
+    setCloudBusy(true);
+    setCloudBusyMessage('Menyiapkan upload...');
+    try {
+      const saved = await saveCloudProject({
+        projectId: saveAsNew ? null : activeCloudProjectId,
+        userId: user.id,
+        settings,
+        lyrics,
+        layers,
+        audioFile: audioFileRef.current,
+        existingAudioPath: saveAsNew ? null : cloudAudioPath,
+        existingAudioName: audioName,
+        mediaFilesByLayerId: mediaFilesByLayerIdRef.current,
+        onProgress: (msg) => setCloudBusyMessage(msg),
+      });
+      setActiveCloudProjectId(saved.id);
+      setCloudAudioPath(saved.audio_path);
+      setProjectStatus('Tersimpan di Cloud!');
+      window.setTimeout(() => setProjectStatus(null), 2600);
+    } finally {
+      setCloudBusy(false);
+      setCloudBusyMessage(null);
+    }
+  };
+
+  const handleOpenCloudProject = async (record: CloudProjectRecord) => {
+    setCloudBusy(true);
+    setCloudBusyMessage('Memuat proyek dari Cloud...');
+    try {
+      const hydrated = await loadCloudProject(record, (msg) => setCloudBusyMessage(msg));
+      setSettings(hydrated.settings);
+      setLyrics(hydrated.lyrics);
+      setLayers(hydrated.layers);
+      setActiveCloudProjectId(hydrated.record.id);
+      setCloudAudioPath(hydrated.record.audio_path);
+      mediaFilesByLayerIdRef.current.clear();
+
+      if (hydrated.audioFile) {
+        await handleAudioUpload(hydrated.audioFile);
+      } else {
+        if (audioUrl) URL.revokeObjectURL(audioUrl);
+        audioFileRef.current = null;
+        setAudioUrl(null);
+        setAudioName(null);
+        setAudioDuration(null);
+        setWaveformPeaks([]);
+      }
+
+      setProjectStatus(`Proyek "${hydrated.record.title}" dimuat.`);
+      window.setTimeout(() => setProjectStatus(null), 2600);
+    } finally {
+      setCloudBusy(false);
+      setCloudBusyMessage(null);
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (!supabase) return;
+    await supabase.auth.signOut();
+    setUser(null);
+    setActiveCloudProjectId(null);
+    setCloudAudioPath(null);
+  };
 
   const handleLoadProjectFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -854,7 +957,14 @@ export const App: React.FC = () => {
             className="btn-ghost"
             onClick={() => projectFileRef.current?.click()}
           >
-            Buka Project
+            Buka .JSON
+          </button>
+          <button
+            type="button"
+            className={`btn-cloud-nav ${user ? 'is-signed-in' : ''}`}
+            onClick={() => setCloudModalOpen(true)}
+          >
+            {user ? 'Cloud Projects' : 'Login / Cloud'}
           </button>
 
           <nav className="mobile-tabs" aria-label="Navigasi Panel Mobile">
@@ -964,6 +1074,20 @@ export const App: React.FC = () => {
           onStartExport={handleStartExport}
         />
       </div>
+
+      <CloudModal
+        open={cloudModalOpen}
+        user={user}
+        activeProjectId={activeCloudProjectId}
+        currentTitle={settings.title}
+        hasAudio={Boolean(audioFileRef.current || cloudAudioPath)}
+        isBusy={cloudBusy}
+        busyMessage={cloudBusyMessage}
+        onClose={() => setCloudModalOpen(false)}
+        onSaveCurrent={handleSaveCloudProject}
+        onOpenProject={handleOpenCloudProject}
+        onSignOut={handleSignOut}
+      />
 
       <audio
         ref={audioRef}

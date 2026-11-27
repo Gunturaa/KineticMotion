@@ -1,0 +1,362 @@
+import React, { useEffect, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import {
+  CloudProjectRecord,
+  deleteCloudProject,
+  listCloudProjects,
+} from '../lib/cloudProjects';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { TrashIcon } from './Icons';
+
+interface CloudModalProps {
+  open: boolean;
+  user: User | null;
+  activeProjectId: string | null;
+  currentTitle: string;
+  hasAudio: boolean;
+  isBusy: boolean;
+  busyMessage: string | null;
+  onClose: () => void;
+  onSaveCurrent: (saveAsNew: boolean) => Promise<void>;
+  onOpenProject: (record: CloudProjectRecord) => Promise<void>;
+  onSignOut: () => Promise<void>;
+}
+
+export const CloudModal: React.FC<CloudModalProps> = ({
+  open,
+  user,
+  activeProjectId,
+  currentTitle,
+  hasAudio,
+  isBusy,
+  busyMessage,
+  onClose,
+  onSaveCurrent,
+  onOpenProject,
+  onSignOut,
+}) => {
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authInfo, setAuthInfo] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [projects, setProjects] = useState<CloudProjectRecord[]>([]);
+  const [listLoading, setListLoading] = useState(false);
+  const [listError, setListError] = useState<string | null>(null);
+
+  const refreshProjects = async () => {
+    if (!user) return;
+    setListLoading(true);
+    setListError(null);
+    try {
+      const rows = await listCloudProjects();
+      setProjects(rows);
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Gagal memuat daftar proyek.');
+    } finally {
+      setListLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (open && user) {
+      refreshProjects();
+    }
+  }, [open, user]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isBusy) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, isBusy, onClose]);
+
+  if (!open) return null;
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+    setAuthError(null);
+    setAuthInfo(null);
+    setAuthLoading(true);
+
+    try {
+      if (authMode === 'login') {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (error) throw error;
+      } else {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+        });
+        if (error) throw error;
+        if (!data.session) {
+          setAuthInfo('Pendaftaran berhasil! Cek email kamu untuk konfirmasi akun sebelum login.');
+        }
+      }
+      setPassword('');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Autentikasi gagal.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSave = async (saveAsNew: boolean) => {
+    setListError(null);
+    try {
+      await onSaveCurrent(saveAsNew);
+      await refreshProjects();
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Gagal menyimpan ke cloud.');
+    }
+  };
+
+  const handleDelete = async (rec: CloudProjectRecord) => {
+    setListError(null);
+    try {
+      await deleteCloudProject(rec);
+      setProjects((prev) => prev.filter((p) => p.id !== rec.id));
+    } catch (err) {
+      setListError(err instanceof Error ? err.message : 'Gagal menghapus proyek.');
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Akun dan Cloud Projects"
+      onClick={() => {
+        if (!isBusy) onClose();
+      }}
+    >
+      <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-head">
+          <h2>{user ? 'Cloud Projects (Supabase)' : 'Login / Daftar Akun'}</h2>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={onClose}
+            disabled={isBusy}
+            aria-label="Tutup modal"
+          >
+            Tutup
+          </button>
+        </div>
+
+        {!isSupabaseConfigured ? (
+          <div className="modal-body">
+            <p className="modal-muted">
+              Variabel <code>VITE_SUPABASE_URL</code> dan <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> belum diatur.
+            </p>
+          </div>
+        ) : !user ? (
+          <div className="modal-body">
+            <div className="segmented-control" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authMode === 'login'}
+                className={authMode === 'login' ? 'is-active' : ''}
+                onClick={() => {
+                  setAuthMode('login');
+                  setAuthError(null);
+                  setAuthInfo(null);
+                }}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={authMode === 'signup'}
+                className={authMode === 'signup' ? 'is-active' : ''}
+                onClick={() => {
+                  setAuthMode('signup');
+                  setAuthError(null);
+                  setAuthInfo(null);
+                }}
+              >
+                Daftar Baru
+              </button>
+            </div>
+
+            <form className="field-stack" onSubmit={handleAuthSubmit}>
+              <div className="field-group">
+                <label htmlFor="auth-email" className="field-label">Email</label>
+                <input
+                  id="auth-email"
+                  type="email"
+                  required
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="nama@email.com"
+                />
+              </div>
+
+              <div className="field-group">
+                <label htmlFor="auth-password" className="field-label">Password</label>
+                <input
+                  id="auth-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimal 6 karakter"
+                />
+              </div>
+
+              {authError && (
+                <p className="export-error" role="alert">
+                  {authError}
+                </p>
+              )}
+              {authInfo && (
+                <p className="modal-info" role="status">
+                  {authInfo}
+                </p>
+              )}
+
+              <button type="submit" className="btn-accent" disabled={authLoading}>
+                {authLoading
+                  ? 'Memproses...'
+                  : authMode === 'login'
+                    ? 'Masuk ke Akun'
+                    : 'Buat Akun Baru'}
+              </button>
+            </form>
+          </div>
+        ) : (
+          <div className="modal-body">
+            <div className="account-bar">
+              <div>
+                <span className="account-label">Masuk sebagai</span>
+                <strong className="account-email">{user.email}</strong>
+              </div>
+              <button type="button" className="btn-ghost" onClick={onSignOut} disabled={isBusy}>
+                Keluar
+              </button>
+            </div>
+
+            <div className="cloud-save-box">
+              <div className="cloud-save-info">
+                <strong>Proyek aktif: {currentTitle || 'Untitled'}</strong>
+                <span>
+                  {hasAudio
+                    ? 'Audio MP3/WAV + media layer akan ikut disimpan ke Supabase Storage.'
+                    : 'Simpan lirik, template, FX & layer ke cloud (upload audio dulu jika ingin menyertakan MP3).'}
+                </span>
+              </div>
+              <div className="cloud-save-actions">
+                <button
+                  type="button"
+                  className="btn-accent"
+                  disabled={isBusy}
+                  onClick={() => handleSave(false)}
+                >
+                  {isBusy
+                    ? busyMessage || 'Menyimpan...'
+                    : activeProjectId
+                      ? 'Update Proyek Ini'
+                      : 'Simpan ke Cloud'}
+                </button>
+                {activeProjectId && (
+                  <button
+                    type="button"
+                    className="btn-surface"
+                    disabled={isBusy}
+                    onClick={() => handleSave(true)}
+                  >
+                    Simpan Sebagai Baru
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {listError && (
+              <p className="export-error" role="alert">
+                {listError}
+              </p>
+            )}
+
+            <div className="cloud-list-section">
+              <div className="section-head">
+                <h2>Daftar Proyek Cloud ({projects.length})</h2>
+                <button type="button" className="btn-ghost" onClick={refreshProjects} disabled={listLoading}>
+                  Refresh
+                </button>
+              </div>
+
+              {listLoading ? (
+                <p className="modal-muted">Memuat daftar proyek...</p>
+              ) : projects.length === 0 ? (
+                <div className="empty-state">
+                  <p>Belum ada proyek yang tersimpan di akun ini. Klik "Simpan ke Cloud" di atas.</p>
+                </div>
+              ) : (
+                <div className="cloud-project-list">
+                  {projects.map((rec) => {
+                    const isCurrent = rec.id === activeProjectId;
+                    const updated = new Date(rec.updated_at).toLocaleString('id-ID', {
+                      dateStyle: 'short',
+                      timeStyle: 'short',
+                    });
+                    return (
+                      <div key={rec.id} className={`cloud-project-row ${isCurrent ? 'is-current' : ''}`}>
+                        <div className="cloud-project-meta">
+                          <strong>{rec.title}</strong>
+                          <span>
+                            {rec.artist || 'Tanpa Artis'} / {rec.audio_name ? `Audio: ${rec.audio_name}` : 'Tanpa Audio'} / {updated}
+                          </span>
+                        </div>
+                        <div className="cloud-project-btns">
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setListError(null);
+                              try {
+                                await onOpenProject(rec);
+                                onClose();
+                              } catch (err) {
+                                setListError(err instanceof Error ? err.message : 'Gagal membuka proyek.');
+                              }
+                            }}
+                          >
+                            Buka
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-icon-danger"
+                            disabled={isBusy}
+                            aria-label={`Hapus proyek ${rec.title}`}
+                            onClick={() => handleDelete(rec)}
+                          >
+                            <TrashIcon size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
