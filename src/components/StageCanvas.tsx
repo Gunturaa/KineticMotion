@@ -10,6 +10,8 @@ import { formatTime } from '../utils/lrc';
 import { PauseIcon, PlayIcon } from './Icons';
 import { WaveformTimeline } from './WaveformTimeline';
 
+export type ClipMode = 'lyrics' | 'full' | 'custom';
+
 interface StageCanvasProps {
   canvasRef: React.RefObject<HTMLCanvasElement>;
   aspectRatio: AspectRatioId;
@@ -19,7 +21,8 @@ interface StageCanvasProps {
   currentTime: number;
   clipStart: number;
   clipEnd: number;
-  followLyricsDuration: boolean;
+  clipMode: ClipMode;
+  trimOpen: boolean;
   duration: number;
   beatLevel: number;
   waveformPeaks: number[];
@@ -32,7 +35,13 @@ interface StageCanvasProps {
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
   onMoveLyricTime: (id: string, newTime: number) => void;
-  onToggleFollowLyrics: () => void;
+  onCycleClipMode: () => void;
+  onToggleTrimOpen: () => void;
+  onChangeTrimRange: (start: number, end: number) => void;
+  onSetTrimStartHere: () => void;
+  onSetTrimEndHere: () => void;
+  onSetTrimLength: (seconds: number) => void;
+  onResetTrim: () => void;
   onAspectChange: (ratio: AspectRatioId) => void;
   onBeatModeChange: (mode: BeatMode) => void;
   onDropMediaOnStage: (file: File, normX: number, normY: number) => void;
@@ -48,7 +57,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   currentTime,
   clipStart,
   clipEnd,
-  followLyricsDuration,
+  clipMode,
+  trimOpen,
   duration,
   beatLevel,
   waveformPeaks,
@@ -61,7 +71,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onTogglePlay,
   onSeek,
   onMoveLyricTime,
-  onToggleFollowLyrics,
+  onCycleClipMode,
+  onToggleTrimOpen,
+  onChangeTrimRange,
+  onSetTrimStartHere,
+  onSetTrimEndHere,
+  onSetTrimLength,
+  onResetTrim,
   onAspectChange,
   onBeatModeChange,
   onDropMediaOnStage,
@@ -76,6 +92,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     startLayerX: number;
     startLayerY: number;
   } | null>(null);
+
+  const clipLenSec = Math.max(0.5, clipEnd - clipStart);
 
   const handleDragOver = (e: React.DragEvent) => {
     if (e.dataTransfer.types.includes('Files')) {
@@ -131,6 +149,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
   };
+
+  const clipModeLabel =
+    clipMode === 'custom'
+      ? `Reff ${clipLenSec.toFixed(1)}s`
+      : clipMode === 'lyrics'
+      ? 'Ikuti Lirik'
+      : 'Full Audio';
 
   return (
     <main className="stage-panel" aria-label="Kanvas Preview">
@@ -239,6 +264,73 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         </div>
       </div>
 
+      {/* Collapsible Trim Reff (In / Out) Strip */}
+      {trimOpen && (
+        <div className="trim-strip" role="region" aria-label="Pengaturan Rentang Potong Reff">
+          <div className="trim-strip-info">
+            <span className="trim-strip-title">POTONG REFF</span>
+            <span className="trim-strip-range">
+              {formatTime(clipStart)} - {formatTime(clipEnd)} ({clipLenSec.toFixed(1)}s)
+            </span>
+          </div>
+
+          <div className="trim-strip-actions">
+            <button
+              type="button"
+              className="btn-tool-chip is-highlight"
+              onClick={onSetTrimStartHere}
+              disabled={isExporting}
+              title="Jadikan posisi playhead sekarang sebagai awal reff"
+            >
+              Set Mulai ({formatTime(currentTime)})
+            </button>
+            <button
+              type="button"
+              className="btn-tool-chip is-highlight"
+              onClick={onSetTrimEndHere}
+              disabled={isExporting}
+              title="Jadikan posisi playhead sekarang sebagai akhir reff"
+            >
+              Set Selesai
+            </button>
+            <button
+              type="button"
+              className="btn-tool-chip"
+              onClick={() => onSetTrimLength(15)}
+              disabled={isExporting}
+              title="Set durasi 15 detik dari titik mulai"
+            >
+              15s
+            </button>
+            <button
+              type="button"
+              className="btn-tool-chip"
+              onClick={() => onSetTrimLength(30)}
+              disabled={isExporting}
+              title="Set durasi 30 detik dari titik mulai"
+            >
+              30s
+            </button>
+            <button
+              type="button"
+              className="btn-tool-chip"
+              onClick={onResetTrim}
+              disabled={isExporting}
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              className="btn-accent trim-done-btn"
+              onClick={onToggleTrimOpen}
+              disabled={isExporting}
+            >
+              Pakai
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="transport-bar">
         <div className="transport-waveform-slot">
           <WaveformTimeline
@@ -249,8 +341,12 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             clipEnd={clipEnd}
             duration={duration}
             disabled={isExporting}
+            isTrimMode={trimOpen}
+            trimStart={clipStart}
+            trimEnd={clipEnd}
             onSeek={onSeek}
             onMoveLyricTime={onMoveLyricTime}
+            onChangeTrimRange={onChangeTrimRange}
           />
         </div>
 
@@ -268,21 +364,35 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           <div className="transport-times">
             <span className="time-readout">{formatTime(currentTime)}</span>
             <span className="time-sep" aria-hidden="true">/</span>
-            <span className="time-readout muted">{formatTime(clipEnd)}</span>
+            <span className="time-readout muted">
+              {formatTime(trimOpen ? duration : clipEnd)}
+            </span>
           </div>
 
           <button
             type="button"
+            className={`btn-ghost trim-toggle-btn ${trimOpen || clipMode === 'custom' ? 'is-active' : ''}`}
+            onClick={onToggleTrimOpen}
+            disabled={isExporting}
+            title="Pilih rentang awal dan akhir (khusus reff) pada lagu"
+          >
+            {trimOpen ? 'Tutup Potong' : 'Potong Reff'}
+          </button>
+
+          <button
+            type="button"
             className="btn-ghost clip-badge-btn"
-            onClick={onToggleFollowLyrics}
+            onClick={onCycleClipMode}
             disabled={isExporting}
             title={
-              followLyricsDuration
-                ? 'Durasi timeline & export otomatis mengikuti timestamp lirik. Klik untuk ubah ke Full Audio.'
-                : `Durasi mengikuti penuh (${formatTime(duration)}). Klik untuk ikuti timestamp lirik.`
+              clipMode === 'custom'
+                ? `Mode Rentang Reff (${formatTime(clipStart)} - ${formatTime(clipEnd)}). Klik untuk ganti ke Ikuti Lirik / Full Audio.`
+                : clipMode === 'lyrics'
+                ? 'Durasi otomatis mengikuti timestamp lirik. Klik untuk ubah ke Full Audio.'
+                : `Durasi penuh (${formatTime(duration)}). Klik untuk ikuti timestamp lirik.`
             }
           >
-            {followLyricsDuration ? 'Ikuti Lirik' : 'Full Audio'}
+            {clipModeLabel}
           </button>
         </div>
       </div>

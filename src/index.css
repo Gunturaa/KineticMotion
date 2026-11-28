@@ -356,6 +356,269 @@ input:disabled {
   background: rgba(255, 59, 29, 0.72);
 }
 
+.wf-bar.is-outside {
+  background: #23232a;
+  opacity: 0.45;
+}
+
+.waveform-track.is-trim-mode {
+  border-color: var(--accent);
+}
+
+.trim-mask {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(8, 8, 12, 0.62);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.trim-mask-left {
+  left: 0;
+  border-radius: 5px 0 0 5px;
+}
+
+.trim-mask-right {
+  border-radius: 0 5px 5px 0;
+}
+
+.trim-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-top: 2px solid var(--accent);
+  border-bottom: 2px solid var(--accent);
+  background: rgba(255, 59, 29, 0.08);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.trim-handle {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 22px;
+  transform: translateX(-50%);
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: ew-resize;
+  z-index: 5;
+  touch-action: none;
+}
+
+.trim-handle::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
+  transform: translateX(-50%);
+  background: var(--accent);
+  border-radius: 2px;
+}
+
+.trim-handle-grip {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.trim-handle.is-dragging .trim-handle-grip,
+.trim-handle:hover .trim-handle-grip {
+  background: #ffffff;
+  color: var(--bg-root);
+}
+
+/* Trim Reff Control Strip above Transport Bar */
+.trim-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 8px 18px;
+  border-top: 1px solid var(--border-subtle);
+  background: #161316;
+}
+
+.trim-strip-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.trim-strip-title {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+.trim-strip-range {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.trim-strip-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.trim-done-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.trim-toggle-btn {
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.trim-toggle-btn.is-active {
+  border-color: var(--accent);
+  color: var(--text-primary);
+  background: #1a1212;
+}
+
+/* AI Transcribe Range Box */
+.ai-range-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+}
+
+.ai-range-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-primary);
+  flex: 1;
+  min-width: 0;
+}
+
+.ai-range-check input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+
+.ai-range-tip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* 2-Click Lyric Reff Cutter */
+.cut-lyrics-banner {
+  margin-bottom: 10px;
+  padding: 10px;
+  background: #1a1212;
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  display: grid;
+  gap: 8px;
+}
+
+.cut-lyrics-info {
+  display: grid;
+  gap: 3px;
+}
+
+.cut-lyrics-info strong {
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.cut-lyrics-info span {
+  font-size: 11px;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.cut-lyrics-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.cut-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cut-row-num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-right: auto;
+}
+
+.btn-cut-pick {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.btn-cut-pick:hover {
+  border-color: var(--accent);
+  color: var(--text-primary);
+}
+
+.btn-cut-pick.is-picked {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.lyric-row.is-in-cut-range {
+  border-color: var(--accent);
+  background: #1a1212;
+}
+
+.lyric-row.is-outside-cut-range {
+  opacity: 0.48;
+}
+
 .waveform-playhead {
   position: absolute;
   top: -2px;
@@ -1614,8 +1877,12 @@ input:disabled {
   order: 4;
 }
 
-.transport-controls-row .clip-badge-btn {
+.transport-controls-row .trim-toggle-btn {
   order: 5;
+}
+
+.transport-controls-row .clip-badge-btn {
+  order: 6;
 }
 
 .time-sep {
@@ -1806,6 +2073,7 @@ input:disabled {
   .transport-controls-row .btn-play,
   .transport-times .time-readout:first-child,
   .transport-times .time-readout:last-child,
+  .transport-controls-row .trim-toggle-btn,
   .transport-controls-row .clip-badge-btn {
     order: 0;
   }
@@ -1814,11 +2082,26 @@ input:disabled {
     height: 48px;
   }
 
+  .trim-strip {
+    padding: 8px 12px;
+  }
+
+  .trim-done-btn,
+  .trim-toggle-btn,
+  .btn-cut-pick {
+    min-height: 44px;
+  }
+
+  .trim-handle {
+    width: 30px;
+  }
+
   .transport-controls-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .transport-times {

@@ -15,11 +15,15 @@ import {
   shiftLyricsTime,
 } from '../utils/lrc';
 import { PlusIcon, SyncIcon, TrashIcon, UploadIcon } from './Icons';
+import type { ClipMode } from './StageCanvas';
 
 interface LyricEditorProps {
   lyrics: LyricLine[];
   currentTime: number;
   activeIndex: number;
+  clipMode: ClipMode;
+  clipStart: number;
+  clipEnd: number;
   isSyncMode: boolean;
   syncPointer: number;
   audioName: string | null;
@@ -31,6 +35,7 @@ interface LyricEditorProps {
   onDismissSuggestion: () => void;
   onApplyMetadata: (title: string, artist: string) => void;
   onOpenLogin: () => void;
+  onOpenTrimmer: () => void;
   onAudioUpload: (file: File) => void;
   onCoverUpload: (file: File) => void;
   onUpdateLyrics: (lines: LyricLine[], autoFitClip?: boolean) => void;
@@ -45,6 +50,9 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   lyrics,
   currentTime,
   activeIndex,
+  clipMode,
+  clipStart,
+  clipEnd,
   isSyncMode,
   syncPointer,
   audioName,
@@ -56,6 +64,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   onDismissSuggestion,
   onApplyMetadata,
   onOpenLogin,
+  onOpenTrimmer,
   onAudioUpload,
   onCoverUpload,
   onUpdateLyrics,
@@ -68,6 +77,12 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
 
+  // Quick 2-click lyric range cutter (for grabbing just the chorus from full LRC)
+  const [cutMode, setCutMode] = useState(false);
+  const [cutStartIdx, setCutStartIdx] = useState<number | null>(null);
+  const [cutEndIdx, setCutEndIdx] = useState<number | null>(null);
+  const [cutUndoBackup, setCutUndoBackup] = useState<LyricLine[] | null>(null);
+
   // Auto Lyrics (LRCLIB search + Groq Whisper AI transcribe) state
   const [autoPanel, setAutoPanel] = useState<'none' | 'lrclib' | 'ai'>('none');
   const [searchQuery, setSearchQuery] = useState('');
@@ -76,6 +91,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   const [searchError, setSearchError] = useState<string | null>(null);
 
   const [aiLang, setAiLang] = useState('auto');
+  const [useRangeForAi, setUseRangeForAi] = useState(true);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiInfo, setAiInfo] = useState<string | null>(null);
@@ -85,6 +101,20 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   const lrcInputRef = useRef<HTMLInputElement>(null);
 
   const firstTime = lyrics.length > 0 ? lyrics[0].time : 0;
+  const hasPartialClip =
+    clipMode === 'custom' ||
+    Boolean(audioDuration && audioDuration > 1 && clipEnd - clipStart < audioDuration - 1);
+
+  useEffect(() => {
+    if (clipMode === 'custom') {
+      setUseRangeForAi(true);
+    }
+  }, [clipMode]);
+
+  useEffect(() => {
+    if (cutStartIdx !== null && cutStartIdx >= lyrics.length) setCutStartIdx(null);
+    if (cutEndIdx !== null && cutEndIdx >= lyrics.length) setCutEndIdx(null);
+  }, [cutEndIdx, cutStartIdx, lyrics.length]);
 
   useEffect(() => {
     if (audioName) {
@@ -176,17 +206,82 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
       return;
     }
 
+    const shouldSlice = hasPartialClip && useRangeForAi && clipEnd - clipStart >= 0.5;
+
     setAiLoading(true);
     try {
-      const result = await transcribeAudioWithAi(audioFile, aiLang);
-      onUpdateLyrics(result.lines, true);
-      setAiInfo(`Berhasil mendeteksi ${result.lines.length} baris lirik (${result.language}).`);
+      const result = await transcribeAudioWithAi(
+        audioFile,
+        aiLang,
+        shouldSlice ? { start: clipStart, end: clipEnd } : null
+      );
+      setCutUndoBackup(null);
+      onUpdateLyrics(result.lines, !shouldSlice);
+      if (shouldSlice) {
+        onSeek(clipStart);
+        setAiInfo(
+          `Deteksi ${result.lines.length} baris di rentang ${formatTime(clipStart)} - ${formatTime(clipEnd)} (${result.language}).`
+        );
+      } else {
+        setAiInfo(`Berhasil mendeteksi ${result.lines.length} baris lirik (${result.language}).`);
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal mentranskrip audio.';
       setAiError(msg);
     } finally {
       setAiLoading(false);
     }
+  };
+
+  const handleToggleCutMode = () => {
+    setCutMode((prev) => {
+      const next = !prev;
+      if (!next) {
+        setCutStartIdx(null);
+        setCutEndIdx(null);
+      }
+      return next;
+    });
+  };
+
+  const handlePickCutBoundary = (idx: number, boundary: 'start' | 'end') => {
+    if (boundary === 'start') {
+      if (cutEndIdx !== null && idx > cutEndIdx) {
+        setCutStartIdx(cutEndIdx);
+        setCutEndIdx(idx);
+      } else {
+        setCutStartIdx(idx);
+      }
+    } else {
+      if (cutStartIdx === null) {
+        setCutStartIdx(idx);
+        setCutEndIdx(idx);
+      } else if (idx < cutStartIdx) {
+        setCutEndIdx(cutStartIdx);
+        setCutStartIdx(idx);
+      } else {
+        setCutEndIdx(idx);
+      }
+    }
+  };
+
+  const handleApplyCutLyrics = () => {
+    if (cutStartIdx === null || cutEndIdx === null) return;
+    const s = Math.min(cutStartIdx, cutEndIdx);
+    const e = Math.max(cutStartIdx, cutEndIdx);
+    const sliced = lyrics.slice(s, e + 1);
+    if (sliced.length === 0) return;
+    setCutUndoBackup(lyrics);
+    onUpdateLyrics(sliced, true);
+    setCutMode(false);
+    setCutStartIdx(null);
+    setCutEndIdx(null);
+  };
+
+  const handleUndoCutLyrics = () => {
+    if (!cutUndoBackup) return;
+    onUpdateLyrics(cutUndoBackup, true);
+    setCutUndoBackup(null);
   };
 
   const handleLineChange = (id: string, patch: Partial<LyricLine>) => {
@@ -398,6 +493,48 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
             <p className="auto-drawer-desc">
               Deteksi lirik & timestamp langsung dari audio MP3 lewat Groq Whisper (cocok untuk lagu cover, remix, atau yang belum ada di LRCLIB).
             </p>
+
+            {audioFile && (
+              <div className="ai-range-box">
+                {hasPartialClip ? (
+                  <>
+                    <label className="ai-range-check">
+                      <input
+                        type="checkbox"
+                        checked={useRangeForAi}
+                        onChange={(e) => setUseRangeForAi(e.target.checked)}
+                        disabled={aiLoading}
+                      />
+                      <span>
+                        Khusus rentang {formatTime(clipStart)} - {formatTime(clipEnd)} (
+                        {Math.max(0.5, clipEnd - clipStart).toFixed(1)}s)
+                      </span>
+                    </label>
+                    <button
+                      type="button"
+                      className="btn-tool-chip"
+                      onClick={onOpenTrimmer}
+                      disabled={aiLoading}
+                    >
+                      Ubah Rentang
+                    </button>
+                  </>
+                ) : (
+                  <div className="ai-range-tip">
+                    <span>Butuh bagian reff saja?</span>
+                    <button
+                      type="button"
+                      className="btn-tool-chip is-highlight"
+                      onClick={onOpenTrimmer}
+                      disabled={aiLoading}
+                    >
+                      Pilih Rentang Reff
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="ai-controls-row">
               <select
                 aria-label="Bahasa audio untuk AI Transcribe"
@@ -417,7 +554,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                 disabled={aiLoading || !audioFile}
                 onClick={handleRunAiTranscribe}
               >
-                {aiLoading ? 'Mentranskrip...' : 'Mulai AI'}
+                {aiLoading ? 'Mentranskrip...' : hasPartialClip && useRangeForAi ? 'AI Reff' : 'Mulai AI'}
               </button>
             </div>
 
@@ -467,6 +604,26 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 
           {lyrics.length > 0 && (
             <div className="lrc-tools-bar">
+              {lyrics.length >= 2 && (
+                <button
+                  type="button"
+                  className={`btn-tool-chip ${cutMode ? 'is-highlight' : ''}`}
+                  onClick={handleToggleCutMode}
+                  title="Pilih baris awal dan akhir reff untuk membuang baris lainnya dalam 2 klik"
+                >
+                  {cutMode ? 'Tutup Potong' : 'Potong Reff'}
+                </button>
+              )}
+              {cutUndoBackup && (
+                <button
+                  type="button"
+                  className="btn-tool-chip is-highlight"
+                  onClick={handleUndoCutLyrics}
+                  title="Kembalikan seluruh baris lirik sebelum dipotong"
+                >
+                  Urungkan Potong
+                </button>
+              )}
               {firstTime > 1.5 && (
                 <button
                   type="button"
@@ -513,6 +670,41 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
           )}
         </div>
 
+        {cutMode && lyrics.length >= 2 && (
+          <div className="cut-lyrics-banner" role="region" aria-label="Potong Daftar Lirik Reff">
+            <div className="cut-lyrics-info">
+              <strong>Potong Cepat Lirik (Khusus Reff)</strong>
+              <span>
+                {cutStartIdx !== null && cutEndIdx !== null
+                  ? (() => {
+                      const s = Math.min(cutStartIdx, cutEndIdx);
+                      const e = Math.max(cutStartIdx, cutEndIdx);
+                      const startT = lyrics[s]?.time ?? 0;
+                      const lastLine = lyrics[e];
+                      const endT = lastLine?.endTime ?? (lastLine?.time ?? startT) + 2.8;
+                      return `Baris #${s + 1} - #${e + 1} (${e - s + 1} baris, ~${Math.max(1, endT - startT).toFixed(1)}s)`;
+                    })()
+                  : cutStartIdx !== null
+                  ? `Awal: #${cutStartIdx + 1} [${formatTime(lyrics[cutStartIdx].time)}]. Sekarang klik "Akhir" di baris penutup.`
+                  : 'Klik tombol "Awal" di baris pertama reff, lalu "Akhir" di baris terakhir.'}
+              </span>
+            </div>
+            <div className="cut-lyrics-actions">
+              <button
+                type="button"
+                className="btn-accent btn-mini-action"
+                disabled={cutStartIdx === null || cutEndIdx === null}
+                onClick={handleApplyCutLyrics}
+              >
+                Ambil Bagian Ini
+              </button>
+              <button type="button" className="btn-ghost" onClick={handleToggleCutMode}>
+                Batal
+              </button>
+            </div>
+          </div>
+        )}
+
         {bulkOpen && (
           <form className="bulk-form" onSubmit={handleApplyBulk}>
             <label htmlFor="bulk-lyrics-input" className="field-label">
@@ -550,12 +742,44 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
             {lyrics.map((line, idx) => {
               const isActive = idx === activeIndex;
               const isSyncTarget = isSyncMode && idx === syncPointer;
+              const minCut =
+                cutStartIdx !== null && cutEndIdx !== null
+                  ? Math.min(cutStartIdx, cutEndIdx)
+                  : cutStartIdx;
+              const maxCut =
+                cutStartIdx !== null && cutEndIdx !== null
+                  ? Math.max(cutStartIdx, cutEndIdx)
+                  : cutEndIdx;
+              const isInCut =
+                cutMode &&
+                minCut !== null &&
+                (maxCut !== null ? idx >= minCut && idx <= maxCut : idx === minCut);
+              const isOutsideCut = cutMode && minCut !== null && maxCut !== null && !isInCut;
               return (
                 <div
                   key={line.id}
                   role="listitem"
-                  className={`lyric-row ${isActive ? 'is-active' : ''} ${isSyncTarget ? 'is-sync-target' : ''}`}
+                  className={`lyric-row ${isActive ? 'is-active' : ''} ${isSyncTarget ? 'is-sync-target' : ''} ${isInCut ? 'is-in-cut-range' : ''} ${isOutsideCut ? 'is-outside-cut-range' : ''}`}
                 >
+                  {cutMode && (
+                    <div className="cut-row-actions">
+                      <span className="cut-row-num">#{idx + 1}</span>
+                      <button
+                        type="button"
+                        className={`btn-cut-pick ${minCut === idx ? 'is-picked' : ''}`}
+                        onClick={() => handlePickCutBoundary(idx, 'start')}
+                      >
+                        Awal
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn-cut-pick ${maxCut === idx ? 'is-picked' : ''}`}
+                        onClick={() => handlePickCutBoundary(idx, 'end')}
+                      >
+                        Akhir
+                      </button>
+                    </div>
+                  )}
                   <div className="lyric-row-top">
                     <button
                       type="button"

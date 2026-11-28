@@ -39,6 +39,86 @@ export async function decodeAudioWaveform(file: File, buckets = 160): Promise<nu
   }
 }
 
+function writeAscii(view: DataView, offset: number, str: string): void {
+  for (let i = 0; i < str.length; i++) {
+    view.setUint8(offset + i, str.charCodeAt(i));
+  }
+}
+
+export async function sliceAudioToWavFile(
+  file: File,
+  startSec: number,
+  endSec: number,
+  targetSampleRate = 16000
+): Promise<File> {
+  const arrayBuffer = await file.arrayBuffer();
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const tempCtx = new AudioCtx();
+
+  try {
+    const audioBuffer = await tempCtx.decodeAudioData(arrayBuffer);
+    const totalDur = audioBuffer.duration;
+    const safeStart = Math.max(0, Math.min(startSec, Math.max(0, totalDur - 0.3)));
+    const safeEnd = Math.max(safeStart + 0.3, Math.min(endSec, totalDur));
+
+    const srcRate = audioBuffer.sampleRate;
+    const startSample = Math.floor(safeStart * srcRate);
+    const endSample = Math.min(audioBuffer.length, Math.ceil(safeEnd * srcRate));
+    const srcLen = Math.max(1, endSample - startSample);
+    const numChannels = audioBuffer.numberOfChannels;
+
+    // Downmix slice to mono Float32Array
+    const mono = new Float32Array(srcLen);
+    for (let ch = 0; ch < numChannels; ch++) {
+      const chData = audioBuffer.getChannelData(ch);
+      for (let i = 0; i < srcLen; i++) {
+        mono[i] += chData[startSample + i] / numChannels;
+      }
+    }
+
+    // Resample mono slice to 16kHz (Whisper's native sample rate, ~32 KB/sec)
+    const outRate = Math.min(targetSampleRate, srcRate);
+    const outLen = Math.max(1, Math.round((srcLen * outRate) / srcRate));
+    const ratio = srcLen / outLen;
+
+    const wavBuffer = new ArrayBuffer(44 + outLen * 2);
+    const view = new DataView(wavBuffer);
+
+    writeAscii(view, 0, 'RIFF');
+    view.setUint32(4, 36 + outLen * 2, true);
+    writeAscii(view, 8, 'WAVE');
+    writeAscii(view, 12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, outRate, true);
+    view.setUint32(28, outRate * 2, true); // byte rate
+    view.setUint16(32, 2, true); // block align
+    view.setUint16(34, 16, true); // bits per sample
+    writeAscii(view, 36, 'data');
+    view.setUint32(40, outLen * 2, true);
+
+    let offset = 44;
+    for (let i = 0; i < outLen; i++) {
+      const pos = i * ratio;
+      const idx0 = Math.floor(pos);
+      const idx1 = Math.min(srcLen - 1, idx0 + 1);
+      const frac = pos - idx0;
+      const sample = mono[idx0] * (1 - frac) + mono[idx1] * frac;
+      const clamped = Math.max(-1, Math.min(1, sample));
+      view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
+      offset += 2;
+    }
+
+    const baseName = file.name.replace(/\.[^/.]+$/, '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'clip';
+    return new File([wavBuffer], `${baseName}_clip.wav`, { type: 'audio/wav' });
+  } finally {
+    await tempCtx.close().catch(() => {});
+  }
+}
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;

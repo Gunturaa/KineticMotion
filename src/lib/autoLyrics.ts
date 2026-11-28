@@ -1,3 +1,4 @@
+import { sliceAudioToWavFile } from '../engine/audio';
 import { LyricLine } from '../types';
 import { parseLyricsInput } from '../utils/lrc';
 import { supabase } from './supabase';
@@ -80,14 +81,21 @@ export function lrclibResultToLines(result: LrclibResult): LyricLine[] {
   return parseLyricsInput(raw);
 }
 
+export interface AudioTrimRange {
+  start: number;
+  end: number;
+}
+
 export interface TranscribeAiResult {
   lines: LyricLine[];
   language: string;
+  sliced: boolean;
 }
 
 export async function transcribeAudioWithAi(
   audioFile: File,
-  language: string
+  language: string,
+  range?: AudioTrimRange | null
 ): Promise<TranscribeAiResult> {
   if (!supabase) {
     throw new Error('Supabase belum dikonfigurasi.');
@@ -101,8 +109,13 @@ export async function transcribeAudioWithAi(
     throw new Error('AUTH_REQUIRED');
   }
 
+  const useRange = Boolean(range && range.end - range.start >= 0.5);
+  const uploadFile = useRange && range
+    ? await sliceAudioToWavFile(audioFile, range.start, range.end)
+    : audioFile;
+
   const formData = new FormData();
-  formData.append('file', audioFile, audioFile.name);
+  formData.append('file', uploadFile, uploadFile.name);
   formData.append('language', language);
 
   const { data, error } = await supabase.functions.invoke('transcribe-lyrics', {
@@ -127,8 +140,31 @@ export async function transcribeAudioWithAi(
     throw new Error('AI tidak menemukan vokal/lirik yang terbaca pada audio ini.');
   }
 
+  const rawLines = data.lines as LyricLine[];
+  const offset = useRange && range ? range.start : 0;
+  const maxEnd = useRange && range ? range.end : null;
+
+  const adjustedLines: LyricLine[] = rawLines
+    .map((line, idx) => {
+      const shiftedStart = Number((line.time + offset).toFixed(2));
+      const shiftedEnd =
+        line.endTime !== undefined
+          ? Number(
+              (maxEnd !== null ? Math.min(maxEnd, line.endTime + offset) : line.endTime + offset).toFixed(2)
+            )
+          : undefined;
+      return {
+        ...line,
+        id: line.id || `ai-${Date.now()}-${idx}`,
+        time: shiftedStart,
+        endTime: shiftedEnd,
+      };
+    })
+    .filter((line) => maxEnd === null || line.time < maxEnd + 0.25);
+
   return {
-    lines: data.lines as LyricLine[],
+    lines: adjustedLines.length > 0 ? adjustedLines : rawLines,
     language: String(data.language ?? language),
+    sliced: useRange,
   };
 }

@@ -3,7 +3,7 @@ import type { User } from '@supabase/supabase-js';
 import { CloudModal } from './components/CloudModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LyricEditor } from './components/LyricEditor';
-import { StageCanvas } from './components/StageCanvas';
+import { ClipMode, StageCanvas } from './components/StageCanvas';
 import { AudioEngine, decodeAudioWaveform } from './engine/audio';
 import { transcodeInBrowser } from './engine/ffmpegWasm';
 import { renderFrame } from './engine/renderer';
@@ -114,7 +114,9 @@ export const App: React.FC = () => {
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0.45);
-  const [followLyricsDuration, setFollowLyricsDuration] = useState(true);
+  const [clipMode, setClipMode] = useState<ClipMode>('lyrics');
+  const [customRange, setCustomRange] = useState<{ start: number; end: number } | null>(null);
+  const [trimOpen, setTrimOpen] = useState(false);
   const [audioDuration, setAudioDuration] = useState<number | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioName, setAudioName] = useState<string | null>(null);
@@ -257,8 +259,100 @@ export const App: React.FC = () => {
     return lyricBounds.end;
   }, [audioDuration, lyricBounds.end]);
 
-  const clipStart = followLyricsDuration ? lyricBounds.start : 0;
-  const clipEnd = followLyricsDuration ? lyricBounds.end : duration;
+  const clipStart = useMemo(() => {
+    if (clipMode === 'custom' && customRange) {
+      return Number(Math.max(0, Math.min(customRange.start, Math.max(0, duration - 0.5))).toFixed(2));
+    }
+    if (clipMode === 'lyrics') return lyricBounds.start;
+    return 0;
+  }, [clipMode, customRange, duration, lyricBounds.start]);
+
+  const clipEnd = useMemo(() => {
+    if (clipMode === 'custom' && customRange) {
+      return Number(Math.max(clipStart + 0.5, Math.min(customRange.end, duration)).toFixed(2));
+    }
+    if (clipMode === 'lyrics') return lyricBounds.end;
+    return duration;
+  }, [clipMode, clipStart, customRange, duration, lyricBounds.end]);
+
+  const handleChangeTrimRange = useCallback(
+    (nextStart: number, nextEnd: number) => {
+      const clampedStart = Number(Math.max(0, Math.min(nextStart, Math.max(0, duration - 0.5))).toFixed(2));
+      const clampedEnd = Number(Math.max(clampedStart + 0.5, Math.min(nextEnd, duration)).toFixed(2));
+      setCustomRange({ start: clampedStart, end: clampedEnd });
+      setClipMode('custom');
+    },
+    [duration]
+  );
+
+  const handleSetTrimStartHere = useCallback(() => {
+    const t = Number(Math.max(0, Math.min(timeRef.current, Math.max(0, duration - 0.5))).toFixed(2));
+    const currentEnd = customRange ? customRange.end : clipEnd;
+    const nextEnd =
+      currentEnd > t + 0.5 ? Math.min(duration, currentEnd) : Math.min(duration, Math.max(t + 15, t + 1));
+    handleChangeTrimRange(t, nextEnd);
+  }, [clipEnd, customRange, duration, handleChangeTrimRange]);
+
+  const handleSetTrimEndHere = useCallback(() => {
+    const t = Number(Math.max(0.5, Math.min(timeRef.current, duration)).toFixed(2));
+    const currentStart = customRange ? customRange.start : clipStart;
+    const nextStart = currentStart < t - 0.5 ? currentStart : Math.max(0, t - 15);
+    handleChangeTrimRange(nextStart, t);
+  }, [clipStart, customRange, duration, handleChangeTrimRange]);
+
+  const handleSetTrimLength = useCallback(
+    (seconds: number) => {
+      const start = customRange ? customRange.start : clipStart;
+      const nextEnd = Math.min(duration, start + seconds);
+      handleChangeTrimRange(start, nextEnd);
+    },
+    [clipStart, customRange, duration, handleChangeTrimRange]
+  );
+
+  const handleResetTrim = useCallback(() => {
+    setCustomRange(null);
+    setClipMode('lyrics');
+  }, []);
+
+  const handleToggleTrimOpen = useCallback(() => {
+    setTrimOpen((prev) => {
+      const next = !prev;
+      if (next && !customRange) {
+        const initStart = clipStart;
+        const initEnd = Math.min(duration, Math.max(initStart + 1, clipEnd));
+        setCustomRange({ start: initStart, end: initEnd });
+      }
+      if (!next) {
+        // Snap playhead inside chosen clip range when closing trimmer
+        if (timeRef.current < clipStart || timeRef.current >= clipEnd - 0.05) {
+          timeRef.current = clipStart;
+          setCurrentTime(clipStart);
+          if (audioRef.current && audioUrl) {
+            audioRef.current.currentTime = clipStart;
+          }
+        }
+      }
+      return next;
+    });
+  }, [audioUrl, clipEnd, clipStart, customRange, duration]);
+
+  const handleOpenTrimmer = useCallback(() => {
+    if (!customRange) {
+      const initStart = clipStart;
+      const initEnd = Math.min(duration, Math.max(initStart + 15, clipEnd));
+      setCustomRange({ start: initStart, end: initEnd });
+    }
+    setTrimOpen(true);
+    setMobileTab('stage');
+  }, [clipEnd, clipStart, customRange, duration]);
+
+  const handleCycleClipMode = useCallback(() => {
+    setClipMode((prev) => {
+      if (prev === 'lyrics') return 'full';
+      if (prev === 'full') return customRange ? 'custom' : 'lyrics';
+      return 'lyrics';
+    });
+  }, [customRange]);
 
   const activeIndex = useMemo(() => {
     let active = -1;
@@ -285,6 +379,8 @@ export const App: React.FC = () => {
     setAudioUrl(url);
     setAudioName(file.name);
     setAutoLyricSuggestion(null);
+    setCustomRange(null);
+    setTrimOpen(false);
     setIsPlaying(false);
     setCurrentTime(clipStart);
     timeRef.current = clipStart;
@@ -486,7 +582,8 @@ export const App: React.FC = () => {
 
   const handleFitClipToLyrics = useCallback(
     (targetLyrics: LyricLine[] = lyrics) => {
-      setFollowLyricsDuration(true);
+      setClipMode('lyrics');
+      setTrimOpen(false);
       if (targetLyrics.length === 0) return;
       const sorted = [...targetLyrics].sort((a, b) => a.time - b.time);
       const first = sorted[0].time;
@@ -523,6 +620,9 @@ export const App: React.FC = () => {
   );
 
   const handleTogglePlay = useCallback(async () => {
+    const playStart = trimOpen ? 0 : clipStart;
+    const playEnd = trimOpen ? duration : clipEnd;
+
     if (audioRef.current && audioUrl) {
       audioEngineRef.current.attach(audioRef.current);
       await audioEngineRef.current.resume();
@@ -530,10 +630,10 @@ export const App: React.FC = () => {
         audioRef.current.pause();
         setIsPlaying(false);
       } else {
-        if (audioRef.current.currentTime < clipStart || audioRef.current.currentTime >= clipEnd - 0.05) {
-          audioRef.current.currentTime = clipStart;
-          timeRef.current = clipStart;
-          setCurrentTime(clipStart);
+        if (audioRef.current.currentTime < playStart || audioRef.current.currentTime >= playEnd - 0.05) {
+          audioRef.current.currentTime = playStart;
+          timeRef.current = playStart;
+          setCurrentTime(playStart);
         }
         await audioRef.current.play();
         setIsPlaying(true);
@@ -541,12 +641,12 @@ export const App: React.FC = () => {
       return;
     }
 
-    if (!playingRef.current && (timeRef.current < clipStart || timeRef.current >= clipEnd - 0.05)) {
-      timeRef.current = clipStart;
-      setCurrentTime(clipStart);
+    if (!playingRef.current && (timeRef.current < playStart || timeRef.current >= playEnd - 0.05)) {
+      timeRef.current = playStart;
+      setCurrentTime(playStart);
     }
     setIsPlaying((p) => !p);
-  }, [audioUrl, clipEnd, clipStart]);
+  }, [audioUrl, clipEnd, clipStart, duration, trimOpen]);
 
   const handleTapSync = useCallback(() => {
     if (lyrics.length === 0) return;
@@ -667,18 +767,19 @@ export const App: React.FC = () => {
       lastFrameRef.current = now;
 
       let t = timeRef.current;
+      const activeStopEnd = isExporting ? clipEnd : trimOpen ? duration : clipEnd;
       if (playingRef.current) {
         if (audioRef.current && audioUrl) {
           t = audioRef.current.currentTime;
-          if (audioRef.current.ended || t >= clipEnd) {
+          if (audioRef.current.ended || t >= activeStopEnd) {
             audioRef.current.pause();
-            t = Math.min(t, clipEnd);
+            t = Math.min(t, activeStopEnd);
             setIsPlaying(false);
           }
         } else {
           t += dt;
-          if (t >= clipEnd) {
-            t = clipEnd;
+          if (t >= activeStopEnd) {
+            t = activeStopEnd;
             setIsPlaying(false);
           }
         }
@@ -731,7 +832,7 @@ export const App: React.FC = () => {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [audioUrl, clipEnd, clipStart, duration, isExporting, layers, lyrics, selectedLayerId, settings]);
+  }, [audioUrl, clipEnd, clipStart, duration, isExporting, layers, lyrics, selectedLayerId, settings, trimOpen]);
 
   const handleStartExport = async () => {
     const canvas = canvasRef.current;
@@ -929,6 +1030,7 @@ export const App: React.FC = () => {
         setExportProgress(1);
       };
 
+      setTrimOpen(false);
       setIsExporting(true);
       setExportStatusText(null);
       setExportProgress(0);
@@ -1035,6 +1137,9 @@ export const App: React.FC = () => {
           lyrics={lyrics}
           currentTime={currentTime}
           activeIndex={activeIndex}
+          clipMode={clipMode}
+          clipStart={clipStart}
+          clipEnd={clipEnd}
           isSyncMode={isSyncMode}
           syncPointer={syncPointer}
           audioName={audioName}
@@ -1048,6 +1153,7 @@ export const App: React.FC = () => {
             setSettings((s) => ({ ...s, title, artist }))
           }
           onOpenLogin={() => setCloudModalOpen(true)}
+          onOpenTrimmer={handleOpenTrimmer}
           onAudioUpload={handleAudioUpload}
           onCoverUpload={handleCoverUpload}
           onUpdateLyrics={handleUpdateLyrics}
@@ -1070,7 +1176,8 @@ export const App: React.FC = () => {
           currentTime={currentTime}
           clipStart={clipStart}
           clipEnd={clipEnd}
-          followLyricsDuration={followLyricsDuration}
+          clipMode={clipMode}
+          trimOpen={trimOpen}
           duration={duration}
           beatLevel={beatLevel}
           waveformPeaks={waveformPeaks}
@@ -1083,7 +1190,13 @@ export const App: React.FC = () => {
           onTogglePlay={handleTogglePlay}
           onSeek={handleSeek}
           onMoveLyricTime={handleMoveLyricTime}
-          onToggleFollowLyrics={() => setFollowLyricsDuration((v) => !v)}
+          onCycleClipMode={handleCycleClipMode}
+          onToggleTrimOpen={handleToggleTrimOpen}
+          onChangeTrimRange={handleChangeTrimRange}
+          onSetTrimStartHere={handleSetTrimStartHere}
+          onSetTrimEndHere={handleSetTrimEndHere}
+          onSetTrimLength={handleSetTrimLength}
+          onResetTrim={handleResetTrim}
           onAspectChange={(ratio) => setSettings((s) => ({ ...s, aspectRatio: ratio }))}
           onBeatModeChange={(beatMode) => setSettings((s) => ({ ...s, beatMode }))}
           onDropMediaOnStage={handleAddMediaLayer}
