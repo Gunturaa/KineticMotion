@@ -1,5 +1,5 @@
 import { LayerItem, PALETTES, StylePresetId } from '../types';
-import { RenderFrameInput } from './renderer';
+import { computeWordTrackState, RenderFrameInput } from './renderer';
 
 interface CodeToken {
   text: string;
@@ -171,7 +171,33 @@ function applyDynamicWindowCamera(
   lineElapsed: number,
   lineDuration: number
 ) {
-  const { ctx, width, height, time, settings, metrics } = input;
+  const { ctx, width, height, time, lyrics, settings, metrics } = input;
+  const isWordCam = settings.cameraMode === 'word' && activeIdx >= 0 && activeIdx < lyrics.length;
+
+  if (isWordCam) {
+    const cleanWords = lyrics[activeIdx].text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
+    const wt = computeWordTrackState(cleanWords, lineElapsed, lineDuration);
+    const m = clamp(settings.motionIntensity, 0.35, 1.5);
+    const count = Math.max(1, wt.wordCount);
+    const prevFrac = count > 1 ? wt.prevWordIdx / (count - 1) : 0.5;
+    const curFrac = count > 1 ? wt.activeWordIdx / (count - 1) : 0.5;
+    const smoothFrac = lerp(prevFrac, curFrac, wt.snapEase);
+
+    // Macro follow left-to-right across the macOS window with word-step punch
+    const wordPunch = (1 - wt.snapEase) * 0.14 * m;
+    const zoom = (1.26 + Math.sin(smoothFrac * Math.PI) * 0.12 + wordPunch) * (1 + metrics.beatHit * 0.06 * settings.beatZoomStrength);
+    const panX = lerp(0.15, -0.15, smoothFrac) * width * clamp(m, 0.45, 1.25);
+    const panY = lerp(0.03, -0.03, smoothFrac) * height * clamp(m, 0.45, 1.25);
+    const prevTilt = (wt.prevWordIdx % 2 === 0 ? 1 : -1) * 0.028 * m;
+    const curTilt = (wt.activeWordIdx % 2 === 0 ? 1 : -1) * 0.028 * m;
+    const tilt = lerp(prevTilt, curTilt, wt.snapEase) + (layer.rotation * Math.PI) / 180;
+
+    ctx.translate(width / 2 + layer.x * width + panX, height / 2 + layer.y * height + panY);
+    ctx.rotate(tilt);
+    ctx.scale(layer.scale * zoom, layer.scale * zoom);
+    return;
+  }
+
   const poseCount = WINDOW_CAMERA_POSES.length;
   const pFrom = WINDOW_CAMERA_POSES[Math.max(0, activeIdx) % poseCount];
   const pTo = WINDOW_CAMERA_POSES[(Math.max(0, activeIdx) + 1) % poseCount];

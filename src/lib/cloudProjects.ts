@@ -190,6 +190,7 @@ export async function loadCloudProject(
 
   const settings: ProjectSettings = {
     ...record.settings,
+    cameraMode: record.settings.cameraMode ?? 'line',
     fx: { ...DEFAULT_POST_FX, ...(record.settings.fx ?? {}) },
     exportConfig: { ...DEFAULT_EXPORT_CONFIG, ...(record.settings.exportConfig ?? {}) },
   };

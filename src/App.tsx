@@ -50,6 +50,7 @@ const DEFAULT_SETTINGS: ProjectSettings = {
   font: INITIAL_TEMPLATE.font,
   palette: INITIAL_TEMPLATE.palette,
   beatMode: 'audio',
+  cameraMode: 'line',
   bpm: INITIAL_TEMPLATE.bpm,
   fontSizeScale: INITIAL_TEMPLATE.fontSizeScale,
   motionIntensity: INITIAL_TEMPLATE.motionIntensity,
@@ -1171,6 +1172,7 @@ export const App: React.FC = () => {
           canvasRef={canvasRef}
           aspectRatio={settings.aspectRatio}
           beatMode={settings.beatMode}
+          cameraMode={settings.cameraMode}
           hasAudio={Boolean(audioUrl)}
           isPlaying={isPlaying}
           currentTime={currentTime}
@@ -1199,6 +1201,7 @@ export const App: React.FC = () => {
           onResetTrim={handleResetTrim}
           onAspectChange={(ratio) => setSettings((s) => ({ ...s, aspectRatio: ratio }))}
           onBeatModeChange={(beatMode) => setSettings((s) => ({ ...s, beatMode }))}
+          onCameraModeChange={(cameraMode) => setSettings((s) => ({ ...s, cameraMode }))}
           onDropMediaOnStage={handleAddMediaLayer}
           onDragSelectedLayer={(x, y) => {
             if (selectedLayerId) {

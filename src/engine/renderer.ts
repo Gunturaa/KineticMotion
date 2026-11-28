@@ -74,6 +74,68 @@ function easeOutBack(t: number): number {
   return 1 + c3 * x * x * x + c1 * x * x;
 }
 
+export interface WordTrackState {
+  activeWordIdx: number;
+  prevWordIdx: number;
+  wordCount: number;
+  wordElapsed: number;
+  wordDuration: number;
+  snapEase: number;
+  wordProgress: number;
+  wordStarts: number[];
+  wordDurations: number[];
+}
+
+export function computeWordTrackState(
+  words: string[],
+  lineElapsed: number,
+  lineDuration: number
+): WordTrackState {
+  const safeWords = words.length > 0 ? words : [''];
+  const count = safeWords.length;
+  const weights = safeWords.map((w) => Math.max(2.2, w.replace(/[^a-zA-Z0-9]/g, '').length + 1.8));
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
+  const span = Math.max(0.35, lineDuration * 0.9);
+
+  const wordStarts: number[] = [];
+  const wordDurations: number[] = [];
+  let acc = 0;
+  for (let i = 0; i < count; i++) {
+    const dur = (weights[i] / totalWeight) * span;
+    wordStarts.push(acc);
+    wordDurations.push(dur);
+    acc += dur;
+  }
+
+  let activeWordIdx = 0;
+  for (let i = 0; i < count; i++) {
+    if (lineElapsed >= wordStarts[i]) {
+      activeWordIdx = i;
+    } else {
+      break;
+    }
+  }
+
+  const prevWordIdx = Math.max(0, activeWordIdx - 1);
+  const wordElapsed = Math.max(0, lineElapsed - wordStarts[activeWordIdx]);
+  const wordDuration = Math.max(0.12, wordDurations[activeWordIdx]);
+  const snapDur = Math.min(0.22, wordDuration * 0.65);
+  const snapEase = easeOutExpo(clamp(wordElapsed / snapDur, 0, 1));
+  const wordProgress = clamp(lineElapsed / span, 0, 1);
+
+  return {
+    activeWordIdx,
+    prevWordIdx,
+    wordCount: count,
+    wordElapsed,
+    wordDuration,
+    snapEase,
+    wordProgress,
+    wordStarts,
+    wordDurations,
+  };
+}
+
 function getActiveLyricIndex(lyrics: LyricLine[], time: number): number {
   if (lyrics.length === 0) return -1;
   let active = -1;
@@ -351,15 +413,64 @@ function renderCollageWhipLyrics(
   const palette = PALETTES[settings.palette];
   const line = lyrics[activeIdx];
   const seed = activeIdx * 17 + 3;
+  const isWordCam = settings.cameraMode === 'word';
 
   const isLightScene = activeIdx % 2 === 1;
   const invBg = isLightScene ? palette.bgDark : palette.bgLight;
   const invFg = isLightScene ? palette.textOnDark : palette.textOnLight;
 
+  const words = parseEmphasisWords(line.text);
+  const baseSize = Math.round(Math.min(width, height) * 0.082 * settings.fontSizeScale);
+  const maxLineW = width * 0.78;
+
+  ctx.font = `800 ${baseSize}px "${settings.font}", sans-serif`;
+  const rows: typeof words[] = [];
+  let currentRow: typeof words = [];
+  let currentW = 0;
+  for (const w of words) {
+    const wScaleHint = w.emphasized ? 1.18 : 1.0;
+    const wWidth = ctx.measureText(w.text).width * wScaleHint + baseSize * 0.75;
+    if (currentRow.length > 0 && currentW + wWidth > maxLineW) {
+      rows.push(currentRow);
+      currentRow = [w];
+      currentW = wWidth;
+    } else {
+      currentRow.push(w);
+      currentW += wWidth;
+    }
+  }
+  if (currentRow.length > 0) rows.push(currentRow);
+
+  const rowHeight = baseSize * 1.55;
+  const startY = -((rows.length - 1) * rowHeight) / 2;
+
+  const wordLayout: { wordObj: (typeof words)[number]; x: number; y: number; wordIdx: number }[] = [];
+  let layoutIdx = 0;
+  rows.forEach((row, rIdx) => {
+    const rowWidths = row.map(
+      (w) => ctx.measureText(w.text).width * (w.emphasized ? 1.18 : 1.0) + baseSize * 0.72
+    );
+    const totalRowW = rowWidths.reduce((a, b) => a + b, 0);
+    let cursorX = -totalRowW / 2;
+    const y = startY + rIdx * rowHeight;
+
+    row.forEach((wordObj, cIdx) => {
+      const wW = rowWidths[cIdx];
+      const x = cursorX + wW / 2;
+      cursorX += wW + baseSize * 0.14;
+      wordLayout.push({ wordObj, x, y, wordIdx: layoutIdx++ });
+    });
+  });
+
+  const wt = computeWordTrackState(
+    words.map((w) => w.text),
+    lineElapsed,
+    lineDuration
+  );
+
   const whipDur = 0.26;
   const whipProgress = clamp(lineElapsed / whipDur, 0, 1);
   const whipEase = easeOutExpo(whipProgress);
-  // Cycle 5 distinct camera transition moves so consecutive scenes never feel repetitive
   const moveType = activeIdx % 5;
   const intensity = settings.motionIntensity;
   const zoomStr = settings.beatZoomStrength;
@@ -371,34 +482,41 @@ function renderCollageWhipLyrics(
   let camPanY = 0;
   let whipTilt = 0;
   let blurDir = 1;
+  let camFocusX = 0;
+  let camFocusY = 0;
 
-  if (moveType === 0) {
-    // Whip from right + zoom-in settle
+  if (isWordCam && wordLayout.length > 0) {
+    const prevPos = wordLayout[wt.prevWordIdx] ?? wordLayout[0];
+    const curPos = wordLayout[wt.activeWordIdx] ?? wordLayout[0];
+    camFocusX = lerp(prevPos.x, curPos.x, wt.snapEase);
+    camFocusY = lerp(prevPos.y, curPos.y, wt.snapEase);
+    camZoomBase = 1.44 + (1 - wt.snapEase) * 0.24 * intensity;
+    const prevTilt = (wt.prevWordIdx % 2 === 0 ? 1 : -1) * 0.052 * intensity;
+    const curTilt = (wt.activeWordIdx % 2 === 0 ? 1 : -1) * 0.052 * intensity;
+    whipTilt = lerp(prevTilt, curTilt, wt.snapEase);
+    blurDir = curPos.x >= prevPos.x ? 1 : -1;
+  } else if (moveType === 0) {
     camZoomBase = lerp(1.42, 1.0, whipEase);
     camPanX = (1 - whipEase) * width * 0.45 * intensity;
     whipTilt = (1 - whipEase) * 0.14 * intensity;
     blurDir = 1;
   } else if (moveType === 1) {
-    // Punch zoom-out from tight macro + slide up
     camZoomBase = lerp(0.68, 1.04, whipEase);
     camPanY = (1 - whipEase) * height * 0.28 * intensity;
     whipTilt = -(1 - whipEase) * 0.1 * intensity;
     blurDir = -1;
   } else if (moveType === 2) {
-    // Whip from left + Dutch spin settle
     camZoomBase = lerp(1.26, 0.98, whipEase);
     camPanX = -(1 - whipEase) * width * 0.48 * intensity;
     whipTilt = -(1 - whipEase) * 0.18 * intensity;
     blurDir = -1;
   } else if (moveType === 3) {
-    // Drop from top + diagonal zoom push
     camZoomBase = lerp(1.5, 1.02, whipEase);
     camPanY = -(1 - whipEase) * height * 0.34 * intensity;
     camPanX = (1 - whipEase) * width * 0.16 * intensity;
     whipTilt = (1 - whipEase) * 0.08 * intensity;
     blurDir = 1;
   } else {
-    // Smooth zoom-in continuous push across the line
     const lineProg = clamp(lineElapsed / Math.max(0.4, lineDuration), 0, 1);
     camZoomBase = lerp(0.86, 1.18, lineProg);
     whipTilt = lerp(-0.04, 0.04, lineProg) * intensity;
@@ -408,102 +526,76 @@ function renderCollageWhipLyrics(
   const camZoom = camZoomBase * beatScale * layer.scale;
   const camTilt =
     whipTilt +
-    metrics.beatSigned * metrics.beatHit * 0.035 * zoomStr +
+    metrics.beatSigned * metrics.beatHit * 0.03 * zoomStr +
     (layer.rotation * Math.PI) / 180;
 
-  const blurPasses = settings.motionBlur && whipProgress < 0.95 && moveType !== 4 ? 4 : 1;
+  const blurProgress = isWordCam ? wt.snapEase : whipProgress;
+  const blurPasses =
+    settings.motionBlur && blurProgress < 0.92 && (isWordCam || moveType !== 4) ? 4 : 1;
 
   for (let pass = blurPasses - 1; pass >= 0; pass--) {
     const passAlpha = (pass === 0 ? 1 : 0.18 / pass) * layer.opacity;
-    const passOffset = pass * 28 * (1 - whipEase) * blurDir;
+    const passOffset = pass * 24 * (1 - (isWordCam ? wt.snapEase : whipEase)) * blurDir;
 
     ctx.save();
     ctx.globalAlpha = passAlpha;
     ctx.translate(width / 2 + layer.x * width + camPanX + passOffset, height / 2 + layer.y * height + camPanY);
     ctx.rotate(camTilt);
     ctx.scale(camZoom, camZoom);
+    if (isWordCam) {
+      ctx.translate(-camFocusX, -camFocusY);
+    }
 
     if (metrics.beatHit > 0.28 && pass === 0) {
       ctx.save();
       ctx.strokeStyle = palette.accent;
       ctx.lineWidth = 8 * metrics.beatHit;
       ctx.beginPath();
-      ctx.moveTo(-width * 0.6, height * 0.25);
-      ctx.lineTo(width * 0.6, -height * 0.25);
+      ctx.moveTo(camFocusX - width * 0.6, camFocusY + height * 0.25);
+      ctx.lineTo(camFocusX + width * 0.6, camFocusY - height * 0.25);
       ctx.stroke();
       ctx.restore();
     }
 
-    const words = parseEmphasisWords(line.text);
-    const baseSize = Math.round(Math.min(width, height) * 0.082 * settings.fontSizeScale);
-    const maxLineW = width * 0.78;
-
-    ctx.font = `800 ${baseSize}px "${settings.font}", sans-serif`;
-    const rows: typeof words[] = [];
-    let currentRow: typeof words = [];
-    let currentW = 0;
-    for (const w of words) {
-      const wScaleHint = w.emphasized ? 1.18 : 1.0;
-      const wWidth = ctx.measureText(w.text).width * wScaleHint + baseSize * 0.75;
-      if (currentRow.length > 0 && currentW + wWidth > maxLineW) {
-        rows.push(currentRow);
-        currentRow = [w];
-        currentW = wWidth;
-      } else {
-        currentRow.push(w);
-        currentW += wWidth;
-      }
-    }
-    if (currentRow.length > 0) rows.push(currentRow);
-
-    const rowHeight = baseSize * 1.55;
-    const startY = -((rows.length - 1) * rowHeight) / 2;
     const wordStagger = Math.min(0.11, (lineDuration * 0.55) / Math.max(1, words.length));
 
-    let wordIdx = 0;
-    rows.forEach((row, rIdx) => {
-      const rowWidths = row.map(
-        (w) => ctx.measureText(w.text).width * (w.emphasized ? 1.18 : 1.0) + baseSize * 0.72
-      );
-      const totalRowW = rowWidths.reduce((a, b) => a + b, 0);
-      let cursorX = -totalRowW / 2;
-      const y = startY + rIdx * rowHeight;
+    wordLayout.forEach(({ wordObj, x, y, wordIdx }) => {
+      const wStart = isWordCam ? wt.wordStarts[wordIdx] ?? 0 : wordIdx * wordStagger;
+      const wProg = clamp((lineElapsed - wStart) / 0.14, 0, 1);
+      const isActiveWord = isWordCam && wordIdx === wt.activeWordIdx;
+      const emphBoost =
+        (wordObj.emphasized ? 1.18 + metrics.beatHit * 0.08 : 1.0) * (isActiveWord ? 1.08 : 1.0);
+      const wScale = wProg <= 0 ? 0.001 : easeOutBack(wProg) * emphBoost;
+      const isAccentWord =
+        isActiveWord ||
+        wordObj.emphasized ||
+        wordIdx === words.length - 1 ||
+        (wordObj.text.length > 5 && hash(seed + wordIdx) > 0.72);
+      const boxBg = isAccentWord ? palette.accent : invBg;
+      const boxText = isAccentWord ? '#FFFFFF' : invFg;
+      const angle = (hash(seed + wordIdx * 7) - 0.5) * 0.11 * intensity;
 
-      row.forEach((wordObj, cIdx) => {
-        const wW = rowWidths[cIdx];
-        const x = cursorX + wW / 2;
-        cursorX += wW + baseSize * 0.14;
-
-        const wStart = wordIdx * wordStagger;
-        const wProg = clamp((lineElapsed - wStart) / 0.15, 0, 1);
-        const emphBoost = wordObj.emphasized ? 1.18 + metrics.beatHit * 0.08 : 1.0;
-        const wScale = wProg <= 0 ? 0.001 : easeOutBack(wProg) * emphBoost;
-        const isAccentWord =
-          wordObj.emphasized ||
-          wordIdx === words.length - 1 ||
-          (wordObj.text.length > 5 && hash(seed + wordIdx) > 0.72);
-        const boxBg = isAccentWord ? palette.accent : invBg;
-        const boxText = isAccentWord ? '#FFFFFF' : invFg;
-        const angle = (hash(seed + wordIdx * 7) - 0.5) * 0.11 * intensity;
-
-        if (wProg > 0) {
-          drawRansomWordBox(
-            ctx,
-            wordObj.text,
-            x,
-            y,
-            baseSize,
-            settings.font,
-            boxBg,
-            boxText,
-            isLightScene ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.16)',
-            angle,
-            wScale,
-            settings.longShadow && pass === 0
-          );
+      if (wProg > 0) {
+        ctx.save();
+        if (isWordCam && !isActiveWord) {
+          ctx.globalAlpha = passAlpha * 0.44;
         }
-        wordIdx++;
-      });
+        drawRansomWordBox(
+          ctx,
+          wordObj.text,
+          x,
+          y,
+          baseSize,
+          settings.font,
+          boxBg,
+          boxText,
+          isLightScene ? 'rgba(0,0,0,0.85)' : 'rgba(255,255,255,0.16)',
+          angle,
+          wScale,
+          settings.longShadow && pass === 0
+        );
+        ctx.restore();
+      }
     });
 
     ctx.restore();
@@ -521,14 +613,58 @@ function renderPopStarburstLyrics(
   const palette = PALETTES[settings.palette];
   const line = lyrics[activeIdx];
   const zoomStr = settings.beatZoomStrength;
+  const isWordCam = settings.cameraMode === 'word';
 
-  // Alternate high-contrast poster color schemes every scene (like raka_cihuyy)
   const mood = activeIdx % 3;
   const fg = mood === 1 ? palette.textOnLight : palette.textOnDark;
   const starColor = mood === 2 ? '#F6EBA8' : palette.accent;
 
   const beatScale = 1 + metrics.beatHit * 0.18 * zoomStr;
   const entryZoom = lerp(1.32, 1.0, easeOutExpo(clamp(lineElapsed / 0.22, 0, 1)));
+
+  const words = parseEmphasisWords(line.text);
+  const baseFont = Math.round(Math.min(width, height) * 0.12 * settings.fontSizeScale);
+  ctx.font = `800 ${baseFont}px "${settings.font}", sans-serif`;
+
+  const maxW = width * 0.84;
+  const rows: typeof words[] = [];
+  let curRow: typeof words = [];
+  let curW = 0;
+  for (const w of words) {
+    const ww = ctx.measureText(w.text + ' ').width * (w.emphasized ? 1.15 : 1);
+    if (curRow.length > 0 && curW + ww > maxW) {
+      rows.push(curRow);
+      curRow = [w];
+      curW = ww;
+    } else {
+      curRow.push(w);
+      curW += ww;
+    }
+  }
+  if (curRow.length > 0) rows.push(curRow);
+
+  const lh = baseFont * 1.02;
+  const startY = -((rows.length - 1) * lh) / 2;
+
+  const wordLayout: { wordObj: (typeof words)[number]; cx: number; cy: number; wordIdx: number }[] = [];
+  let layoutIdx = 0;
+  rows.forEach((row, rIdx) => {
+    const rowWidths = row.map((w) => ctx.measureText(w.text + ' ').width * (w.emphasized ? 1.15 : 1));
+    const totalW = rowWidths.reduce((a, b) => a + b, 0);
+    let cursorX = -totalW / 2;
+    const y = startY + rIdx * lh;
+    row.forEach((wordObj, cIdx) => {
+      const ww = rowWidths[cIdx];
+      wordLayout.push({ wordObj, cx: cursorX + ww / 2, cy: y, wordIdx: layoutIdx++ });
+      cursorX += ww;
+    });
+  });
+
+  const wt = computeWordTrackState(
+    words.map((w) => w.text),
+    lineElapsed,
+    lineDuration
+  );
 
   ctx.save();
   ctx.globalAlpha = layer.opacity;
@@ -559,67 +695,61 @@ function renderPopStarburstLyrics(
     5
   );
 
-  // Main kinetic typography punching on beat
-  ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
-  ctx.rotate((layer.rotation * Math.PI) / 180 + metrics.beatSigned * metrics.beatHit * 0.03 * zoomStr);
-  ctx.scale(layer.scale * entryZoom * (1 + metrics.beatHit * 0.12 * zoomStr), layer.scale * entryZoom * (1 + metrics.beatHit * 0.12 * zoomStr));
+  let camFocusX = 0;
+  let camFocusY = 0;
+  let camZoom = layer.scale * entryZoom * (1 + metrics.beatHit * 0.12 * zoomStr);
+  let camRot = (layer.rotation * Math.PI) / 180 + metrics.beatSigned * metrics.beatHit * 0.03 * zoomStr;
 
-  const words = parseEmphasisWords(line.text);
-  const baseFont = Math.round(Math.min(width, height) * 0.12 * settings.fontSizeScale);
-  ctx.font = `800 ${baseFont}px "${settings.font}", sans-serif`;
-
-  const maxW = width * 0.84;
-  const rows: typeof words[] = [];
-  let curRow: typeof words = [];
-  let curW = 0;
-  for (const w of words) {
-    const ww = ctx.measureText(w.text + ' ').width * (w.emphasized ? 1.15 : 1);
-    if (curRow.length > 0 && curW + ww > maxW) {
-      rows.push(curRow);
-      curRow = [w];
-      curW = ww;
-    } else {
-      curRow.push(w);
-      curW += ww;
-    }
+  if (isWordCam && wordLayout.length > 0) {
+    const prevPos = wordLayout[wt.prevWordIdx] ?? wordLayout[0];
+    const curPos = wordLayout[wt.activeWordIdx] ?? wordLayout[0];
+    camFocusX = lerp(prevPos.cx, curPos.cx, wt.snapEase);
+    camFocusY = lerp(prevPos.cy, curPos.cy, wt.snapEase);
+    const wordPunch = 1.42 + (1 - wt.snapEase) * 0.22 * settings.motionIntensity;
+    camZoom = layer.scale * wordPunch * (1 + metrics.beatHit * 0.1 * zoomStr);
+    const prevT = (wt.prevWordIdx % 2 === 0 ? 1 : -1) * 0.045 * settings.motionIntensity;
+    const curT = (wt.activeWordIdx % 2 === 0 ? 1 : -1) * 0.045 * settings.motionIntensity;
+    camRot = (layer.rotation * Math.PI) / 180 + lerp(prevT, curT, wt.snapEase);
   }
-  if (curRow.length > 0) rows.push(curRow);
 
-  const lh = baseFont * 1.02;
-  const startY = -((rows.length - 1) * lh) / 2;
+  ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
+  ctx.rotate(camRot);
+  ctx.scale(camZoom, camZoom);
+  if (isWordCam) {
+    ctx.translate(-camFocusX, -camFocusY);
+  }
+
+  ctx.font = `800 ${baseFont}px "${settings.font}", sans-serif`;
   const stagger = Math.min(0.12, (lineDuration * 0.55) / Math.max(1, words.length));
 
-  let wIdx = 0;
-  rows.forEach((row, rIdx) => {
-    const rowWidths = row.map((w) => ctx.measureText(w.text + ' ').width * (w.emphasized ? 1.15 : 1));
-    const totalW = rowWidths.reduce((a, b) => a + b, 0);
-    let cursorX = -totalW / 2;
-    const y = startY + rIdx * lh;
+  wordLayout.forEach(({ wordObj, cx, cy, wordIdx }) => {
+    const wStart = isWordCam ? wt.wordStarts[wordIdx] ?? 0 : wordIdx * stagger;
+    const wProg = clamp((lineElapsed - wStart) / 0.14, 0, 1);
+    const isActiveWord = isWordCam && wordIdx === wt.activeWordIdx;
+    const pop = wProg <= 0 ? 0 : easeOutBack(wProg) * (wordObj.emphasized ? 1.16 : 1) * (isActiveWord ? 1.1 : 1);
 
-    row.forEach((wordObj, cIdx) => {
-      const wProg = clamp((lineElapsed - wIdx * stagger) / 0.14, 0, 1);
-      const pop = wProg <= 0 ? 0 : easeOutBack(wProg) * (wordObj.emphasized ? 1.16 : 1);
-      const ww = rowWidths[cIdx];
-
-      if (pop > 0) {
-        ctx.save();
-        ctx.translate(cursorX + ww / 2, y);
-        ctx.scale(pop, pop);
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-
-        if (settings.longShadow) {
-          ctx.fillStyle = 'rgba(0,0,0,0.75)';
-          ctx.fillText(wordObj.text, 8, 8);
-        }
-
-        ctx.fillStyle = wordObj.emphasized || wIdx === 0 || wIdx === words.length - 1 ? starColor : fg;
-        ctx.fillText(wordObj.text, 0, 0);
-        ctx.restore();
+    if (pop > 0) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(pop, pop);
+      if (isWordCam && !isActiveWord) {
+        ctx.globalAlpha = layer.opacity * 0.36;
       }
-      cursorX += ww;
-      wIdx++;
-    });
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      if (settings.longShadow) {
+        ctx.fillStyle = 'rgba(0,0,0,0.75)';
+        ctx.fillText(wordObj.text, 8, 8);
+      }
+
+      ctx.fillStyle =
+        isActiveWord || wordObj.emphasized || (!isWordCam && (wordIdx === 0 || wordIdx === words.length - 1))
+          ? starColor
+          : fg;
+      ctx.fillText(wordObj.text, 0, 0);
+      ctx.restore();
+    }
   });
 
   ctx.restore();
@@ -634,13 +764,19 @@ function renderPolaroidCinemaLyrics(
 ) {
   const { ctx, width, height, settings, metrics, lyrics } = input;
   const line = lyrics[activeIdx];
-  const words = line.text.split(/\s+/).filter(Boolean);
+  const words = line.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
   const lineProg = clamp(lineElapsed / Math.max(0.5, lineDuration), 0, 1);
+  const isWordCam = settings.cameraMode === 'word';
+  const wt = computeWordTrackState(words, lineElapsed, lineDuration);
 
-  // Camera smoothly tracks left-to-right across words and zooms out dramatically near end of line (like Penjaga Hati)
-  const zoomCurve = lerp(1.28, 0.92, lineProg) * (1 + metrics.beatHit * 0.05 * settings.beatZoomStrength);
+  const zoomCurve = isWordCam
+    ? (lerp(1.48, 1.24, lineProg) + (1 - wt.snapEase) * 0.14 * settings.motionIntensity) *
+      (1 + metrics.beatHit * 0.05 * settings.beatZoomStrength)
+    : lerp(1.28, 0.92, lineProg) * (1 + metrics.beatHit * 0.05 * settings.beatZoomStrength);
   const activeWordFloat = lineProg * Math.max(1, words.length);
-  const activeWordIdx = Math.min(words.length - 1, Math.floor(activeWordFloat));
+  const activeWordIdx = isWordCam
+    ? wt.activeWordIdx
+    : Math.min(words.length - 1, Math.floor(activeWordFloat));
 
   const baseFont = Math.round(Math.min(width, height) * 0.125 * settings.fontSizeScale);
   ctx.save();
@@ -650,8 +786,6 @@ function renderPolaroidCinemaLyrics(
   const wordWidths = words.map((w) => ctx.measureText(w + '  ').width);
   const totalWidth = wordWidths.reduce((a, b) => a + b, 0);
 
-  // Compute target center X of current active word so camera pans smoothly to follow it
-  let targetWordCenter = 0;
   let acc = -totalWidth / 2;
   const centers: number[] = [];
   for (let i = 0; i < words.length; i++) {
@@ -659,19 +793,27 @@ function renderPolaroidCinemaLyrics(
     centers.push(cx);
     acc += wordWidths[i];
   }
-  const curCenter = centers[activeWordIdx] ?? 0;
-  const nextCenter = centers[Math.min(words.length - 1, activeWordIdx + 1)] ?? curCenter;
-  const wordFrac = activeWordFloat - Math.floor(activeWordFloat);
-  targetWordCenter = lerp(curCenter, nextCenter, easeOutExpo(wordFrac));
+
+  let targetWordCenter = 0;
+  if (isWordCam) {
+    const prevCenter = centers[wt.prevWordIdx] ?? 0;
+    const curCenter = centers[wt.activeWordIdx] ?? 0;
+    targetWordCenter = lerp(prevCenter, curCenter, wt.snapEase);
+  } else {
+    const curCenter = centers[activeWordIdx] ?? 0;
+    const nextCenter = centers[Math.min(words.length - 1, activeWordIdx + 1)] ?? curCenter;
+    const wordFrac = activeWordFloat - Math.floor(activeWordFloat);
+    targetWordCenter = lerp(curCenter, nextCenter, easeOutExpo(wordFrac));
+  }
 
   ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
   ctx.scale(layer.scale * zoomCurve, layer.scale * zoomCurve);
-  ctx.translate(-targetWordCenter * 0.72, 0);
+  ctx.translate(-targetWordCenter * (isWordCam ? 0.98 : 0.72), 0);
 
   words.forEach((word, idx) => {
-    const dist = Math.abs(idx - activeWordFloat);
-    const alpha = clamp(1 - dist * 0.55, 0.18, 1);
-    const scale = idx === activeWordIdx ? 1.06 : 0.96;
+    const dist = isWordCam ? Math.abs(idx - wt.activeWordIdx) : Math.abs(idx - activeWordFloat);
+    const alpha = clamp(1 - dist * (isWordCam ? 0.65 : 0.55), 0.16, 1);
+    const scale = idx === activeWordIdx ? (isWordCam ? 1.12 : 1.06) : 0.94;
 
     ctx.save();
     ctx.translate(centers[idx], 0);
@@ -706,28 +848,41 @@ function renderChatOsPopLyrics(
   const { ctx, width, height, settings, metrics, lyrics } = input;
   const palette = PALETTES[settings.palette];
   const line = lyrics[activeIdx];
-  const words = line.text.split(/\s+/).filter(Boolean);
+  const words = line.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
   const zoomStr = settings.beatZoomStrength;
+  const isWordCam = settings.cameraMode === 'word';
+  const wt = computeWordTrackState(words, lineElapsed, lineDuration);
 
-  // Alternating mode: Even scenes = iMessage / Chat Bubbles popping in; Odd scenes = Giant 3D Extruded Word Zoom (like sir.payy)
   const isExtrudeScene = activeIdx % 2 === 1;
 
-  const entryZoom = lerp(0.76, 1.04, easeOutExpo(clamp(lineElapsed / 0.26, 0, 1)));
+  const entryZoom = isWordCam
+    ? 1.12 + (1 - wt.snapEase) * 0.24 * settings.motionIntensity
+    : lerp(0.76, 1.04, easeOutExpo(clamp(lineElapsed / 0.26, 0, 1)));
   const beatZoom = 1 + metrics.beatHit * 0.14 * zoomStr;
 
   ctx.save();
   ctx.globalAlpha = layer.opacity;
   ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
-  ctx.rotate((layer.rotation * Math.PI) / 180 + metrics.beatSigned * metrics.beatHit * 0.025 * zoomStr);
+  ctx.rotate(
+    (layer.rotation * Math.PI) / 180 +
+      (isWordCam
+        ? ((wt.activeWordIdx % 2 === 0 ? 1 : -1) * 0.035 * settings.motionIntensity)
+        : metrics.beatSigned * metrics.beatHit * 0.025 * zoomStr)
+  );
   ctx.scale(layer.scale * entryZoom * beatZoom, layer.scale * entryZoom * beatZoom);
 
   if (isExtrudeScene) {
-    // 3D Extruded Typography Zoom (like "CARI" in sir.payy video)
-    const heroWord = words.join(' ').toUpperCase();
-    const baseFont = Math.round(Math.min(width, height) * (heroWord.length > 10 ? 0.11 : 0.16) * settings.fontSizeScale);
+    // In word camera mode, punch each individual word in giant 3D extruded typography
+    const heroWord = (isWordCam ? words[wt.activeWordIdx] ?? words[0] ?? '' : words.join(' ')).toUpperCase();
+    const baseFont = Math.round(
+      Math.min(width, height) * (heroWord.length > 10 ? 0.11 : 0.16) * settings.fontSizeScale
+    );
     ctx.font = `800 ${baseFont}px "${settings.font}", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+
+    const popScale = isWordCam ? easeOutBack(clamp(wt.wordElapsed / 0.14, 0, 1)) : 1;
+    ctx.scale(popScale, popScale);
 
     const depth = 22;
     for (let d = depth; d >= 1; d--) {
@@ -737,22 +892,40 @@ function renderChatOsPopLyrics(
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(heroWord, 0, 0);
   } else {
-    // iMessage / OS Chat Bubbles popping up word-by-word
     const baseFont = Math.round(Math.min(width, height) * 0.058 * settings.fontSizeScale);
     ctx.font = `700 ${baseFont}px "Plus Jakarta Sans", sans-serif`;
 
-    // Pair words into 2-3 crisp bubbles
+    // In word camera mode: 1 word per bubble with camera tracking each bubble directly
     const bubbles: string[] = [];
-    for (let i = 0; i < words.length; i += 2) {
-      bubbles.push(words.slice(i, i + 2).join(' '));
+    if (isWordCam) {
+      for (const w of words) bubbles.push(w);
+    } else {
+      for (let i = 0; i < words.length; i += 2) {
+        bubbles.push(words.slice(i, i + 2).join(' '));
+      }
     }
 
     const gapY = baseFont * 2.15;
     const startY = -((bubbles.length - 1) * gapY) / 2;
     const stagger = Math.min(0.18, (lineDuration * 0.5) / Math.max(1, bubbles.length));
 
+    const bubblePos = bubbles.map((_, idx) => ({
+      bx: idx % 2 === 0 ? width * 0.08 : -width * 0.08,
+      by: startY + idx * gapY,
+    }));
+
+    if (isWordCam && bubblePos.length > 0) {
+      const pPos = bubblePos[wt.prevWordIdx] ?? bubblePos[0];
+      const cPos = bubblePos[wt.activeWordIdx] ?? bubblePos[0];
+      const fx = lerp(pPos.bx, cPos.bx, wt.snapEase);
+      const fy = lerp(pPos.by, cPos.by, wt.snapEase);
+      ctx.scale(1.26, 1.26);
+      ctx.translate(-fx, -fy);
+    }
+
     bubbles.forEach((text, idx) => {
-      const prog = clamp((lineElapsed - idx * stagger) / 0.18, 0, 1);
+      const bStart = isWordCam ? wt.wordStarts[idx] ?? 0 : idx * stagger;
+      const prog = clamp((lineElapsed - bStart) / 0.16, 0, 1);
       const pop = prog <= 0 ? 0 : easeOutBack(prog);
       if (pop <= 0) return;
 
@@ -760,12 +933,15 @@ function renderChatOsPopLyrics(
       const bw = tw + baseFont * 1.4;
       const bh = baseFont * 1.75;
       const isRight = idx % 2 === 0;
-      const bx = isRight ? width * 0.06 : -width * 0.06;
-      const by = startY + idx * gapY;
+      const { bx, by } = bubblePos[idx];
+      const isActiveBubble = isWordCam && idx === wt.activeWordIdx;
 
       ctx.save();
       ctx.translate(bx, by);
-      ctx.scale(pop, pop);
+      ctx.scale(pop * (isActiveBubble ? 1.08 : 1), pop * (isActiveBubble ? 1.08 : 1));
+      if (isWordCam && !isActiveBubble) {
+        ctx.globalAlpha = layer.opacity * 0.42;
+      }
 
       drawRoundedRect(ctx, -bw / 2, -bh / 2, bw, bh, bh / 2);
       ctx.fillStyle = isRight ? '#2563EB' : '#27272A';
@@ -786,11 +962,13 @@ function renderCameraStackLyrics(
   input: RenderFrameInput,
   layer: LayerItem,
   activeIdx: number,
-  lineElapsed: number
+  lineElapsed: number,
+  lineDuration: number
 ) {
   const { ctx, width, height, lyrics, settings, metrics } = input;
   const palette = PALETTES[settings.palette];
   const zoomStr = settings.beatZoomStrength;
+  const isWordCam = settings.cameraMode === 'word';
 
   const camEase = easeOutExpo(clamp(lineElapsed / 0.42, 0, 1));
   const prevIdx = Math.max(0, activeIdx - 1);
@@ -799,11 +977,67 @@ function renderCameraStackLyrics(
   const lineGap = height * 0.16;
   const baseFont = Math.round(Math.min(width, height) * 0.058 * settings.fontSizeScale);
 
+  // Pre-compute focused line word coordinates when Word Camera is active
+  const focusedWords = lyrics[activeIdx].text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
+  const wt = computeWordTrackState(focusedWords, lineElapsed, lineDuration);
+  let camFocusX = 0;
+  let camFocusY = 0;
+
+  ctx.save();
+  ctx.font = `800 ${baseFont}px "${settings.font}", sans-serif`;
+  const maxW = width * 0.78;
+  const focusedWordCoords: { word: string; cx: number; cy: number; idx: number }[] = [];
+  if (isWordCam) {
+    const fRows: string[][] = [];
+    let fCur: string[] = [];
+    let fW = 0;
+    for (const w of focusedWords) {
+      const ww = ctx.measureText(w + ' ').width;
+      if (fCur.length > 0 && fW + ww > maxW) {
+        fRows.push(fCur);
+        fCur = [w];
+        fW = ww;
+      } else {
+        fCur.push(w);
+        fW += ww;
+      }
+    }
+    if (fCur.length > 0) fRows.push(fCur);
+    const lh = baseFont * 1.15;
+    const topY = -((fRows.length - 1) * lh) / 2;
+    let wi = 0;
+    fRows.forEach((rowWords, rIdx) => {
+      const widths = rowWords.map((w) => ctx.measureText(w + ' ').width);
+      const total = widths.reduce((a, b) => a + b, 0);
+      let cx = -total / 2;
+      rowWords.forEach((w, cIdx) => {
+        focusedWordCoords.push({ word: w, cx: cx + widths[cIdx] / 2, cy: topY + rIdx * lh, idx: wi++ });
+        cx += widths[cIdx];
+      });
+    });
+    if (focusedWordCoords.length > 0) {
+      const pC = focusedWordCoords[wt.prevWordIdx] ?? focusedWordCoords[0];
+      const cC = focusedWordCoords[wt.activeWordIdx] ?? focusedWordCoords[0];
+      camFocusX = lerp(pC.cx, cC.cx, wt.snapEase);
+      camFocusY = lerp(pC.cy, cC.cy, wt.snapEase);
+    }
+  }
+  ctx.restore();
+
   ctx.save();
   ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
-  ctx.rotate(Math.sin(input.time * 0.8) * 0.015 * settings.motionIntensity + (layer.rotation * Math.PI) / 180);
-  const camBeatZoom = 1 + metrics.beatHit * 0.1 * zoomStr;
+  const wordTilt = isWordCam ? (wt.activeWordIdx % 2 === 0 ? 1 : -1) * 0.025 * settings.motionIntensity : 0;
+  ctx.rotate(
+    Math.sin(input.time * 0.8) * 0.015 * settings.motionIntensity +
+      wordTilt +
+      (layer.rotation * Math.PI) / 180
+  );
+  const wordZoom = isWordCam ? 1.36 + (1 - wt.snapEase) * 0.14 * settings.motionIntensity : 1;
+  const camBeatZoom = (1 + metrics.beatHit * 0.1 * zoomStr) * wordZoom;
   ctx.scale(layer.scale * camBeatZoom, layer.scale * camBeatZoom);
+  if (isWordCam) {
+    ctx.translate(-camFocusX * 0.9, -camFocusY * 0.9);
+  }
 
   for (let i = Math.max(0, activeIdx - 3); i <= Math.min(lyrics.length - 1, activeIdx + 3); i++) {
     const dist = i - virtualIdx;
@@ -828,33 +1062,49 @@ function renderCameraStackLyrics(
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const words = lyrics[i].text.split(/\s+/);
-    const maxW = width * 0.78;
-    const wrapped: string[] = [];
-    let cur = '';
-    for (const w of words) {
-      const test = cur ? `${cur} ${w}` : w;
-      if (ctx.measureText(test).width > maxW && cur) {
-        wrapped.push(cur);
-        cur = w;
-      } else {
-        cur = test;
+    if (isFocused && isWordCam && focusedWordCoords.length > 0) {
+      focusedWordCoords.forEach((wc) => {
+        const isAct = wc.idx === wt.activeWordIdx;
+        ctx.save();
+        ctx.translate(wc.cx, wc.cy);
+        ctx.scale(isAct ? 1.12 : 0.95, isAct ? 1.12 : 0.95);
+        ctx.globalAlpha = (isAct ? 1 : 0.36) * alpha;
+        if (isAct && settings.longShadow) {
+          ctx.fillStyle = palette.accent;
+          ctx.fillText(wc.word, 4, 5);
+        }
+        ctx.fillStyle = isAct ? palette.textOnDark : 'rgba(255,255,255,0.72)';
+        ctx.fillText(wc.word, 0, 0);
+        ctx.restore();
+      });
+    } else {
+      const words = lyrics[i].text.replace(/\*/g, '').split(/\s+/);
+      const wrapped: string[] = [];
+      let cur = '';
+      for (const w of words) {
+        const test = cur ? `${cur} ${w}` : w;
+        if (ctx.measureText(test).width > maxW && cur) {
+          wrapped.push(cur);
+          cur = w;
+        } else {
+          cur = test;
+        }
       }
+      if (cur) wrapped.push(cur);
+
+      const lh = baseFont * 1.15;
+      const topY = -((wrapped.length - 1) * lh) / 2;
+
+      wrapped.forEach((rowText, rIdx) => {
+        const ry = topY + rIdx * lh;
+        if (isFocused && settings.longShadow) {
+          ctx.fillStyle = palette.accent;
+          ctx.fillText(rowText, 4, ry + 5);
+        }
+        ctx.fillStyle = isFocused ? palette.textOnDark : 'rgba(255,255,255,0.65)';
+        ctx.fillText(rowText, 0, ry);
+      });
     }
-    if (cur) wrapped.push(cur);
-
-    const lh = baseFont * 1.15;
-    const topY = -((wrapped.length - 1) * lh) / 2;
-
-    wrapped.forEach((rowText, rIdx) => {
-      const ry = topY + rIdx * lh;
-      if (isFocused && settings.longShadow) {
-        ctx.fillStyle = palette.accent;
-        ctx.fillText(rowText, 4, ry + 5);
-      }
-      ctx.fillStyle = isFocused ? palette.textOnDark : 'rgba(255,255,255,0.65)';
-      ctx.fillText(rowText, 0, ry);
-    });
 
     ctx.restore();
   }
@@ -866,14 +1116,20 @@ function renderThresholdGlitchLyrics(
   input: RenderFrameInput,
   layer: LayerItem,
   activeIdx: number,
-  lineElapsed: number
+  lineElapsed: number,
+  lineDuration: number
 ) {
   const { ctx, width, height, lyrics, settings, metrics } = input;
   const palette = PALETTES[settings.palette];
   const line = lyrics[activeIdx];
   const zoomStr = settings.beatZoomStrength;
+  const isWordCam = settings.cameraMode === 'word';
 
-  const isInvertFlash = lineElapsed < 0.09 || metrics.beatHit > 0.7;
+  const words = line.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
+  const wt = computeWordTrackState(words, lineElapsed, lineDuration);
+
+  const isInvertFlash =
+    lineElapsed < 0.09 || (isWordCam && wt.wordElapsed < 0.07) || metrics.beatHit > 0.7;
   const fg = isInvertFlash ? palette.textOnLight : palette.textOnDark;
 
   const offCtx = ensureOffscreen(width, height);
@@ -882,43 +1138,73 @@ function renderThresholdGlitchLyrics(
   drawTarget.clearRect(0, 0, width, height);
 
   const baseFont = Math.round(Math.min(width, height) * 0.11 * settings.fontSizeScale);
-  const punch = easeOutExpo(clamp(lineElapsed / 0.18, 0, 1));
-  const scaleX = lerp(1.75, 1.0, punch) * (1 + metrics.beatHit * 0.18 * zoomStr) * layer.scale;
-  const scaleY = lerp(0.62, 1.0, punch) * (1 + metrics.beatHit * 0.1 * zoomStr) * layer.scale;
+  drawTarget.font = `800 ${baseFont}px "${settings.font}", sans-serif`;
+  drawTarget.textAlign = 'center';
+  drawTarget.textBaseline = 'middle';
+
+  const maxW = width * 0.82;
+  const rows: string[][] = [];
+  let curRow: string[] = [];
+  let curW = 0;
+  for (const w of words) {
+    const ww = drawTarget.measureText(w + ' ').width;
+    if (curRow.length > 0 && curW + ww > maxW) {
+      rows.push(curRow);
+      curRow = [w];
+      curW = ww;
+    } else {
+      curRow.push(w);
+      curW += ww;
+    }
+  }
+  if (curRow.length > 0) rows.push(curRow);
+
+  const lh = baseFont * 1.05;
+  const topY = -((rows.length - 1) * lh) / 2;
+
+  const wordCoords: { word: string; cx: number; cy: number; idx: number }[] = [];
+  let wi = 0;
+  rows.forEach((rWords, rIdx) => {
+    const widths = rWords.map((w) => drawTarget.measureText(w + ' ').width);
+    const total = widths.reduce((a, b) => a + b, 0);
+    let cx = -total / 2;
+    rWords.forEach((w, cIdx) => {
+      wordCoords.push({ word: w, cx: cx + widths[cIdx] / 2, cy: topY + rIdx * lh, idx: wi++ });
+      cx += widths[cIdx];
+    });
+  });
+
+  const punch = isWordCam ? wt.snapEase : easeOutExpo(clamp(lineElapsed / 0.18, 0, 1));
+  const wordZoom = isWordCam ? 1.44 : 1.0;
+  const scaleX = lerp(1.75, 1.0, punch) * wordZoom * (1 + metrics.beatHit * 0.18 * zoomStr) * layer.scale;
+  const scaleY = lerp(0.62, 1.0, punch) * wordZoom * (1 + metrics.beatHit * 0.1 * zoomStr) * layer.scale;
+
+  let camFocusX = 0;
+  let camFocusY = 0;
+  if (isWordCam && wordCoords.length > 0) {
+    const pC = wordCoords[wt.prevWordIdx] ?? wordCoords[0];
+    const cC = wordCoords[wt.activeWordIdx] ?? wordCoords[0];
+    camFocusX = lerp(pC.cx, cC.cx, wt.snapEase);
+    camFocusY = lerp(pC.cy, cC.cy, wt.snapEase);
+  }
 
   drawTarget.save();
   drawTarget.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
   drawTarget.rotate((layer.rotation * Math.PI) / 180);
   drawTarget.scale(scaleX, scaleY);
-
-  drawTarget.font = `800 ${baseFont}px "${settings.font}", sans-serif`;
-  drawTarget.textAlign = 'center';
-  drawTarget.textBaseline = 'middle';
-
-  const words = line.text.split(/\s+/);
-  const maxW = width * 0.82;
-  const rows: string[] = [];
-  let cur = '';
-  for (const w of words) {
-    const test = cur ? `${cur} ${w}` : w;
-    if (drawTarget.measureText(test).width > maxW && cur) {
-      rows.push(cur);
-      cur = w;
-    } else {
-      cur = test;
-    }
+  if (isWordCam) {
+    drawTarget.translate(-camFocusX, -camFocusY);
   }
-  if (cur) rows.push(cur);
 
-  const lh = baseFont * 1.05;
-  const topY = -((rows.length - 1) * lh) / 2;
-
-  rows.forEach((r, idx) => {
-    const y = topY + idx * lh;
+  wordCoords.forEach((wc) => {
+    const isAct = !isWordCam || wc.idx === wt.activeWordIdx;
+    drawTarget.save();
+    drawTarget.globalAlpha = isAct ? 1 : 0.32;
     drawTarget.fillStyle = palette.accent;
-    drawTarget.fillText(r, 10 * settings.motionIntensity, y - 5);
+    drawTarget.fillText(wc.word, wc.cx + 10 * settings.motionIntensity, wc.cy - 5);
     drawTarget.fillStyle = fg;
-    drawTarget.fillText(r, 0, y);
+    drawTarget.fillText(wc.word, wc.cx, wc.cy);
+    drawTarget.restore();
   });
 
   drawTarget.restore();
@@ -926,8 +1212,12 @@ function renderThresholdGlitchLyrics(
   if (offCtx && offscreenCanvas) {
     ctx.save();
     ctx.globalAlpha = layer.opacity;
+    const wordGlitch = isWordCam && wt.wordElapsed < 0.14 ? 1 - wt.wordElapsed / 0.14 : 0;
     const glitchAmount =
-      (lineElapsed < 0.22 ? 1 - lineElapsed / 0.22 : metrics.beatHit * 0.85) * settings.motionIntensity;
+      Math.max(
+        lineElapsed < 0.22 ? 1 - lineElapsed / 0.22 : metrics.beatHit * 0.85,
+        wordGlitch
+      ) * settings.motionIntensity;
     if (glitchAmount > 0.05) {
       const slices = 14;
       const sliceH = Math.ceil(height / slices);
@@ -1075,7 +1365,15 @@ function renderCodeRainLyrics(
   const codeEase = codeProg * codeProg * (3 - 2 * codeProg);
 
   const dynTilt = lerp(codeAngles[codeShotFrom], codeAngles[codeShotTo], codeEase) * settings.motionIntensity;
-  const dynZoom = lerp(codeZooms[codeShotFrom], codeZooms[codeShotTo], codeEase);
+  const isWordCam = settings.cameraMode === 'word' && activeIdx >= 0 && activeIdx < lyrics.length;
+  const activeCleanWords =
+    activeIdx >= 0 && activeIdx < lyrics.length
+      ? stripEmphasisMarkers(lyrics[activeIdx].text).split(/\s+/).filter(Boolean)
+      : [];
+  const wt = computeWordTrackState(activeCleanWords, lineElapsed, lineDuration);
+  const dynZoom = isWordCam
+    ? 1.34 + (1 - wt.snapEase) * 0.14 * settings.motionIntensity
+    : lerp(codeZooms[codeShotFrom], codeZooms[codeShotTo], codeEase);
 
   const tilt = dynTilt + (layer.rotation * Math.PI) / 180;
   ctx.rotate(tilt);
@@ -1088,18 +1386,42 @@ function renderCodeRainLyrics(
 
   const startX = -width * (isPortrait ? 0.41 : 0.44);
 
-  // Measure active line typed width so camera gently tracks the typing cursor on long lines
+  // Measure active line typed width so camera gently tracks the typing cursor (or locks directly onto each word)
   let activeCursorWidth = 0;
+  let camFollowX = 0;
   if (activeIdx >= 0 && activeIdx < lyrics.length) {
     const activeTokens = buildCodeTokensForLine(lyrics[activeIdx].text, activeIdx, lyrics[activeIdx].time);
-    const fullLen = activeTokens.reduce((sum, t) => sum + t.text.length, 0);
+    const fullStr = activeTokens.map((t) => t.text).join('');
+    const fullLen = fullStr.length;
     const typeDur = Math.min(Math.max(0.55, lineDuration * 0.65), 1.6);
-    const typedCount = Math.max(1, Math.floor(clamp(lineElapsed / typeDur, 0, 1) * fullLen));
-    const typedStr = activeTokens.map((t) => t.text).join('').slice(0, typedCount);
+    const typedCount = isWordCam
+      ? Math.max(1, Math.floor(clamp(wt.wordProgress, 0.08, 1) * fullLen))
+      : Math.max(1, Math.floor(clamp(lineElapsed / typeDur, 0, 1) * fullLen));
+    const typedStr = fullStr.slice(0, typedCount);
     activeCursorWidth = ctx.measureText(typedStr).width;
+
+    if (isWordCam) {
+      const lyricTextClean = stripEmphasisMarkers(lyrics[activeIdx].text).replace(/"/g, "'");
+      const lyricStartIdx = Math.max(0, fullStr.indexOf(lyricTextClean));
+      const prefixW = ctx.measureText(fullStr.slice(0, lyricStartIdx)).width;
+
+      const wordCenters: number[] = [];
+      let wCursor = prefixW;
+      for (const w of activeCleanWords) {
+        const ww = ctx.measureText(w + ' ').width;
+        wordCenters.push(wCursor + ww * 0.45);
+        wCursor += ww;
+      }
+      const prevCX = wordCenters[wt.prevWordIdx] ?? activeCursorWidth;
+      const curCX = wordCenters[wt.activeWordIdx] ?? activeCursorWidth;
+      const targetLocalX = lerp(prevCX, curCX, wt.snapEase);
+      // Lock the active word dead-center horizontally inside the camera viewport
+      camFollowX = -(startX + targetLocalX);
+    } else {
+      const maxSafeW = width * (isPortrait ? 0.72 : 0.78);
+      camFollowX = activeCursorWidth > maxSafeW ? -(activeCursorWidth - maxSafeW) : 0;
+    }
   }
-  const maxSafeW = width * (isPortrait ? 0.72 : 0.78);
-  const camFollowX = activeCursorWidth > maxSafeW ? -(activeCursorWidth - maxSafeW) : 0;
 
   // Render context lines around the active lyric line (-5 .. +5)
   const minOffset = -5;
@@ -1122,7 +1444,9 @@ function renderCodeRainLyrics(
     const fullStrLen = tokens.reduce((sum, t) => sum + t.text.length, 0);
     const typeDuration = Math.min(Math.max(0.55, lineDuration * 0.65), 1.6);
     const visibleChars = isFocused
-      ? Math.max(1, Math.floor(clamp(lineElapsed / typeDuration, 0, 1) * fullStrLen))
+      ? isWordCam
+        ? fullStrLen
+        : Math.max(1, Math.floor(clamp(lineElapsed / typeDuration, 0, 1) * fullStrLen))
       : idx < activeIdx
         ? fullStrLen
         : Math.floor(fullStrLen * 0.85);
@@ -1301,21 +1625,101 @@ function renderSpotifyLyrics(
   const playerTopY = -height * 0.46;
   const lyricsBlockTopY = playerTopY + coverSize + (isPortrait ? 250 : 180);
   const lyricRowGap = Math.round(Math.min(width, height) * (isPortrait ? 0.13 : 0.145));
+  const leftX = -cardW / 2;
+  const baseFont = Math.round(Math.min(width, height) * (isPortrait ? 0.05 : 0.048) * settings.fontSizeScale);
 
-  // Target Y where camera locks so the active lyric stays centered (plus occasional glance upward)
+  const isWordCam = settings.cameraMode === 'word' && activeIdx >= 0 && activeIdx < lyrics.length;
+  let spotifyWordCamWorldX = 0;
+  let spotifyWordCamWorldY = 0;
+  let spotifyWordWt: WordTrackState | null = null;
+
+  if (isWordCam) {
+    ctx.save();
+    ctx.font = `800 ${baseFont}px "Plus Jakarta Sans", sans-serif`;
+    const activeWords = parseEmphasisWords(lyrics[activeIdx].text);
+    const maxW = cardW - 24;
+    const rows: typeof activeWords[] = [];
+    let curRow: typeof activeWords = [];
+    let curW = 0;
+    for (const w of activeWords) {
+      const ww = ctx.measureText(w.text + ' ').width;
+      if (curRow.length > 0 && curW + ww > maxW) {
+        rows.push(curRow);
+        curRow = [w];
+        curW = ww;
+      } else {
+        curRow.push(w);
+        curW += ww;
+      }
+    }
+    if (curRow.length > 0) rows.push(curRow);
+
+    const subLh = baseFont * 1.18;
+    const topSubY = -((rows.length - 1) * subLh) / 2;
+    const activeRowY = lyricsBlockTopY + virtualIdx * lyricRowGap;
+    const wordCenters: { x: number; y: number }[] = [];
+
+    rows.forEach((rowWords, rIdx) => {
+      let wx = 0;
+      const wy = topSubY + rIdx * subLh;
+      rowWords.forEach((wordObj) => {
+        const ww = ctx.measureText(wordObj.text + ' ').width;
+        const wordOnlyW = ctx.measureText(wordObj.text).width;
+        wordCenters.push({
+          x: leftX + 8 + wx + wordOnlyW * 0.5,
+          y: activeRowY + wy,
+        });
+        wx += ww;
+      });
+    });
+    ctx.restore();
+
+    spotifyWordWt = computeWordTrackState(
+      activeWords.map((w) => w.text),
+      lineElapsed,
+      lineDuration
+    );
+    if (wordCenters.length > 0) {
+      const prevC = wordCenters[spotifyWordWt.prevWordIdx] ?? wordCenters[0];
+      const curC = wordCenters[spotifyWordWt.activeWordIdx] ?? wordCenters[0];
+      spotifyWordCamWorldX = lerp(prevC.x, curC.x, spotifyWordWt.snapEase);
+      spotifyWordCamWorldY = lerp(prevC.y, curC.y, spotifyWordWt.snapEase);
+    }
+  }
+
+  // Target Y where camera locks so the active lyric (or active word) stays centered
+  const activeWorldX = isWordCam ? spotifyWordCamWorldX : 0;
   const activeWorldY =
     activeIdx < 0
       ? playerTopY + coverSize * 0.65
-      : lyricsBlockTopY + virtualIdx * lyricRowGap + yBias;
+      : isWordCam
+        ? spotifyWordCamWorldY
+        : lyricsBlockTopY + virtualIdx * lyricRowGap + yBias;
+
+  const finalZoom =
+    isWordCam && spotifyWordWt
+      ? (1.52 + (1 - spotifyWordWt.snapEase) * 0.16 * motionScale) * beatZoom * layer.scale
+      : camZoom;
+  const finalTilt =
+    isWordCam && spotifyWordWt
+      ? lerp(
+          (spotifyWordWt.prevWordIdx % 2 === 0 ? 1 : -1) * 0.026 * motionScale,
+          (spotifyWordWt.activeWordIdx % 2 === 0 ? 1 : -1) * 0.026 * motionScale,
+          spotifyWordWt.snapEase
+        ) +
+        driftTilt * 0.5 +
+        (layer.rotation * Math.PI) / 180
+      : tilt;
 
   ctx.save();
   ctx.globalAlpha = layer.opacity;
-  ctx.translate(width / 2 + layer.x * width + panX, height / 2 + layer.y * height + driftY);
-  ctx.rotate(tilt);
-  ctx.scale(camZoom, camZoom);
-  ctx.translate(0, -activeWorldY);
-
-  const leftX = -cardW / 2;
+  ctx.translate(
+    width / 2 + layer.x * width + (isWordCam ? driftX * 0.45 : panX),
+    height / 2 + layer.y * height + driftY
+  );
+  ctx.rotate(finalTilt);
+  ctx.scale(finalZoom, finalZoom);
+  ctx.translate(-activeWorldX, -activeWorldY);
 
   // === TOP PLAYER HEADER (Album Cover + Title + Controls + Scrubber) ===
   ctx.save();
@@ -1475,7 +1879,6 @@ function renderSpotifyLyrics(
   ctx.fill();
 
   // Render visible lyric lines around activeIdx with smooth focus & word-by-word highlight
-  const baseFont = Math.round(Math.min(width, height) * (isPortrait ? 0.05 : 0.048) * settings.fontSizeScale);
   const startIdx = Math.max(0, safeIdx - 4);
   const endIdx = Math.min(lyrics.length - 1, safeIdx + 5);
 
@@ -1533,14 +1936,29 @@ function renderSpotifyLyrics(
         const wText = wordObj.text + ' ';
         const ww = ctx.measureText(wText).width;
         if (isFocused) {
-          const wordSung = clamp(activeWordPos - wordCursor + 0.35, 0, 1);
-          const lift = wordSung > 0 && wordSung < 1 ? -5 * Math.sin(wordSung * Math.PI) : 0;
+          const isCurWord = isWordCam && spotifyWordWt && wordCursor === spotifyWordWt.activeWordIdx;
+          const wordSung = isWordCam && spotifyWordWt
+            ? wordCursor <= spotifyWordWt.activeWordIdx
+              ? 1
+              : 0
+            : clamp(activeWordPos - wordCursor + 0.35, 0, 1);
+          const lift = isCurWord
+            ? -6 * (1 - (spotifyWordWt?.snapEase ?? 0) * 0.35)
+            : wordSung > 0 && wordSung < 1
+              ? -5 * Math.sin(wordSung * Math.PI)
+              : 0;
           ctx.fillStyle =
-            wordSung > 0.25
+            isCurWord
               ? wordObj.emphasized
                 ? spotifyGreen
                 : '#FFFFFF'
-              : 'rgba(255, 255, 255, 0.42)';
+              : wordSung > 0.25
+                ? isWordCam
+                  ? 'rgba(255, 255, 255, 0.56)'
+                  : wordObj.emphasized
+                    ? spotifyGreen
+                    : '#FFFFFF'
+                : 'rgba(255, 255, 255, 0.32)';
           ctx.fillText(wordObj.text, wx, wy + lift);
         } else {
           ctx.fillStyle = i < activeIdx ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.72)';
@@ -1561,11 +1979,13 @@ function renderSwissKineticLyrics(
   input: RenderFrameInput,
   layer: LayerItem,
   activeIdx: number,
-  lineElapsed: number
+  lineElapsed: number,
+  lineDuration: number
 ) {
   const { ctx, width, height, lyrics, settings, metrics } = input;
   const palette = PALETTES[settings.palette];
   const line = lyrics[activeIdx];
+  const isWordCam = settings.cameraMode === 'word';
 
   const margin = Math.round(Math.min(width, height) * 0.08);
   ctx.save();
@@ -1580,7 +2000,8 @@ function renderSwissKineticLyrics(
   ctx.lineTo(width - margin, height - margin * 1.8);
   ctx.stroke();
 
-  const words = line.text.split(/\s+/).filter(Boolean);
+  const words = line.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
+  const wt = computeWordTrackState(words, lineElapsed, lineDuration);
   const beatBump = 1 + metrics.beatHit * 0.06 * settings.beatZoomStrength;
   const baseFont = Math.round(Math.min(width, height) * 0.078 * settings.fontSizeScale * layer.scale * beatBump);
   ctx.font = `800 ${baseFont}px "${settings.font}", sans-serif`;
@@ -1605,30 +2026,53 @@ function renderSwissKineticLyrics(
   const lh = baseFont * 1.18;
   const startY = height / 2 + layer.y * height - ((rows.length - 1) * lh) / 2;
 
-  let wIdx = 0;
+  const wordLayout: { word: string; x: number; y: number; wordW: number; cx: number; idx: number }[] = [];
+  let lIdx = 0;
   rows.forEach((row, rIdx) => {
     let x = margin + Math.max(-margin * 0.5, layer.x * width * 0.4);
     const y = startY + rIdx * lh;
     row.forEach((word) => {
-      const prog = easeOutExpo(clamp((lineElapsed - wIdx * 0.07) / 0.24, 0, 1));
       const wordW = ctx.measureText(word + ' ').width;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(x - 4, y - baseFont * 0.65, wordW + 8, baseFont * 1.25);
-      ctx.clip();
-
-      const slideY = (1 - prog) * baseFont * 1.1;
-      ctx.fillStyle = wIdx === words.length - 1 ? palette.accent : palette.textOnLight;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(word, x, y + slideY);
-      ctx.restore();
-
+      const ownW = ctx.measureText(word).width;
+      wordLayout.push({ word, x, y, wordW, cx: x + ownW * 0.5, idx: lIdx++ });
       x += wordW;
-      wIdx++;
     });
   });
+
+  ctx.save();
+  if (isWordCam && wordLayout.length > 0) {
+    const pW = wordLayout[wt.prevWordIdx] ?? wordLayout[0];
+    const cW = wordLayout[wt.activeWordIdx] ?? wordLayout[0];
+    const fx = lerp(pW.cx, cW.cx, wt.snapEase);
+    const fy = lerp(pW.y, cW.y, wt.snapEase);
+    const zoom = 1.42 + (1 - wt.snapEase) * 0.16 * settings.motionIntensity;
+    ctx.translate(width / 2, height / 2);
+    ctx.scale(zoom, zoom);
+    ctx.translate(-fx, -fy);
+  }
+
+  wordLayout.forEach((wl) => {
+    const wStart = isWordCam ? wt.wordStarts[wl.idx] ?? 0 : wl.idx * 0.07;
+    const prog = easeOutExpo(clamp((lineElapsed - wStart) / 0.22, 0, 1));
+    const isAct = isWordCam && wl.idx === wt.activeWordIdx;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(wl.x - 4, wl.y - baseFont * 0.65, wl.wordW + 8, baseFont * 1.25);
+    ctx.clip();
+
+    const slideY = (1 - prog) * baseFont * 1.1;
+    if (isWordCam && !isAct) {
+      ctx.globalAlpha = layer.opacity * 0.36;
+    }
+    ctx.fillStyle =
+      isAct || (!isWordCam && wl.idx === words.length - 1) ? palette.accent : palette.textOnLight;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(wl.word, wl.x, wl.y + slideY);
+    ctx.restore();
+  });
+  ctx.restore();
 
   ctx.fillStyle = palette.accent;
   const barW = (width - margin * 2) * clamp(0.12 + metrics.energy * 0.88, 0.1, 1);
@@ -1836,13 +2280,13 @@ export function renderFrame(input: RenderFrameInput): void {
               renderCollageWhipLyrics(input, layer, activeIdx, lineElapsed, lineDuration);
               break;
             case 'camera-stack':
-              renderCameraStackLyrics(input, layer, activeIdx, lineElapsed);
+              renderCameraStackLyrics(input, layer, activeIdx, lineElapsed, lineDuration);
               break;
             case 'threshold-glitch':
-              renderThresholdGlitchLyrics(input, layer, activeIdx, lineElapsed);
+              renderThresholdGlitchLyrics(input, layer, activeIdx, lineElapsed, lineDuration);
               break;
             case 'swiss-kinetic':
-              renderSwissKineticLyrics(input, layer, activeIdx, lineElapsed);
+              renderSwissKineticLyrics(input, layer, activeIdx, lineElapsed, lineDuration);
               break;
             case 'polaroid-cinema':
               renderPolaroidCinemaLyrics(input, layer, activeIdx, lineElapsed, lineDuration);

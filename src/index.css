@@ -1371,6 +1371,10 @@ input:disabled {
   margin-bottom: 10px;
 }
 
+.segmented-control.segmented-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 .segmented-control button {
   min-height: 38px;
   border: none;
@@ -2021,13 +2025,18 @@ input:disabled {
 
   .beat-controls-inline {
     justify-content: space-between;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
   }
 
   .beat-mode-group {
     flex: 1;
     display: grid;
     grid-template-columns: repeat(3, 1fr);
+  }
+
+  .beat-mode-group.cam-mode-group {
+    grid-template-columns: repeat(2, 1fr);
   }
 
   .beat-mode-btn {

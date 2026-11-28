@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { MOTION_TEMPLATES } from '../templates';
 import {
   BeatMode,
+  CameraFollowMode,
   ExportFormat,
   ExportFps,
   ExportResolution,
@@ -694,7 +695,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <div className="panel-section">
               <div className="section-head">
-                <h2>Mode Beat & Zoom</h2>
+                <h2>Mode Kamera & Beat</h2>
                 {settings.beatMode === 'bpm' && (
                   <button type="button" className="btn-ghost" onClick={handleTapBpm}>
                     Tap BPM
@@ -702,6 +703,31 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 )}
               </div>
 
+              <span className="field-label">Tracking Kamera</span>
+              <div className="segmented-control segmented-2" role="group" aria-label="Pilih Mode Kamera Lirik">
+                {(
+                  [
+                    { id: 'line', label: 'Per Kalimat' },
+                    { id: 'word', label: 'Ikuti Per Kata' },
+                  ] as { id: CameraFollowMode; label: string }[]
+                ).map((cm) => (
+                  <button
+                    key={cm.id}
+                    type="button"
+                    className={settings.cameraMode === cm.id ? 'is-active' : ''}
+                    onClick={() => onChangeSettings({ cameraMode: cm.id })}
+                  >
+                    {cm.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mode-caption">
+                {settings.cameraMode === 'word'
+                  ? 'Kamera zoom-in dan meluncur mengunci setiap kata satu per satu di semua template.'
+                  : 'Kamera bergerak mengikuti pergantian kalimat seperti biasanya.'}
+              </p>
+
+              <span className="field-label">Mode Beat</span>
               <div className="segmented-control" role="group" aria-label="Pilih Mode Beat">
                 {(
                   [

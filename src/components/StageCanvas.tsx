@@ -3,6 +3,7 @@ import {
   ASPECT_DIMENSIONS,
   AspectRatioId,
   BeatMode,
+  CameraFollowMode,
   LayerItem,
   LyricLine,
 } from '../types';
@@ -16,6 +17,7 @@ interface StageCanvasProps {
   canvasRef: React.RefObject<HTMLCanvasElement>;
   aspectRatio: AspectRatioId;
   beatMode: BeatMode;
+  cameraMode: CameraFollowMode;
   hasAudio: boolean;
   isPlaying: boolean;
   currentTime: number;
@@ -44,6 +46,7 @@ interface StageCanvasProps {
   onResetTrim: () => void;
   onAspectChange: (ratio: AspectRatioId) => void;
   onBeatModeChange: (mode: BeatMode) => void;
+  onCameraModeChange: (mode: CameraFollowMode) => void;
   onDropMediaOnStage: (file: File, normX: number, normY: number) => void;
   onDragSelectedLayer: (x: number, y: number) => void;
 }
@@ -52,6 +55,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   canvasRef,
   aspectRatio,
   beatMode,
+  cameraMode,
   hasAudio,
   isPlaying,
   currentTime,
@@ -80,6 +84,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onResetTrim,
   onAspectChange,
   onBeatModeChange,
+  onCameraModeChange,
   onDropMediaOnStage,
   onDragSelectedLayer,
 }) => {
@@ -181,6 +186,27 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         </div>
 
         <div className="beat-controls-inline">
+          <div className="beat-mode-group cam-mode-group" role="group" aria-label="Mode Kamera Lirik">
+            <button
+              type="button"
+              className={`beat-mode-btn ${cameraMode === 'line' ? 'is-active' : ''}`}
+              onClick={() => onCameraModeChange('line')}
+              disabled={isExporting}
+              title="Kamera bergerak mengikuti pergantian kalimat"
+            >
+              Kalimat
+            </button>
+            <button
+              type="button"
+              className={`beat-mode-btn ${cameraMode === 'word' ? 'is-active' : ''}`}
+              onClick={() => onCameraModeChange('word')}
+              disabled={isExporting}
+              title="Kamera zoom & mengikuti setiap kata satu per satu"
+            >
+              Per Kata
+            </button>
+          </div>
+
           <div className="beat-mode-group" role="group" aria-label="Mode Beat">
             <button
               type="button"
