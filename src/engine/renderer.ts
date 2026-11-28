@@ -1720,16 +1720,30 @@ interface CameraPose {
   yBias: number; // fraction of height offset from active lyric
 }
 
-// 7 chained non-repeating cinematic camera poses (each shot starts exactly where the previous shot ended)
+// 7 chained smooth cinematic camera poses tuned to keep the Spotify UI and lyrics cleanly framed
 const SPOTIFY_KEYFRAME_POSES: CameraPose[] = [
-  { zoom: 1.04, panX: 0.04, tilt: -0.025, yBias: 0 },     // 0: start wide left
-  { zoom: 1.28, panX: -0.055, tilt: -0.04, yBias: 0 },   // 1: slow push-in right
-  { zoom: 0.96, panX: 0.02, tilt: 0.052, yBias: -0.03 }, // 2: pull-back reveal + right tilt
-  { zoom: 1.4, panX: -0.065, tilt: -0.02, yBias: 0.01 }, // 3: macro close-up track
-  { zoom: 1.14, panX: 0.06, tilt: 0.072, yBias: 0 },     // 4: Dutch angle diagonal sweep
-  { zoom: 0.9, panX: 0, tilt: -0.015, yBias: -0.16 },    // 5: glance up toward album art / player
-  { zoom: 1.32, panX: 0.03, tilt: 0.028, yBias: 0.01 },  // 6: swoop back in close & centered
+  { zoom: 1.0, panX: 0.014, tilt: -0.01, yBias: 0 },      // 0: clean balanced center-left
+  { zoom: 1.12, panX: -0.02, tilt: -0.016, yBias: 0 },    // 1: gentle push-in
+  { zoom: 0.97, panX: 0.01, tilt: 0.018, yBias: -0.02 },  // 2: calm pull-back reveal
+  { zoom: 1.16, panX: -0.024, tilt: -0.01, yBias: 0.01 }, // 3: close-up lyric focus
+  { zoom: 1.06, panX: 0.022, tilt: 0.022, yBias: 0 },     // 4: soft diagonal sweep
+  { zoom: 0.94, panX: 0, tilt: -0.008, yBias: -0.1 },     // 5: subtle glance toward album art
+  { zoom: 1.1, panX: 0.012, tilt: 0.012, yBias: 0.005 },  // 6: return centered
 ];
+
+function fitCanvasTextEllipsis(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  if (!text) return '';
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let out = text;
+  while (out.length > 1 && ctx.measureText(out + '...').width > maxWidth) {
+    out = out.slice(0, -1);
+  }
+  return out + '...';
+}
 
 function renderSpotifyLyrics(
   input: RenderFrameInput,
@@ -1740,6 +1754,7 @@ function renderSpotifyLyrics(
 ) {
   const { ctx, width, height, time, duration, lyrics, layers, settings, metrics, imageCache, gifCache } = input;
   const isPortrait = height >= width;
+  const u = Math.min(width, height);
   const spotifyGreen = '#1DB954';
 
   // Find cover artwork from the Spotify cover layer or first visible image layer (supports animated GIF too)
@@ -1760,15 +1775,15 @@ function renderSpotifyLyrics(
   const coverSrcW = coverGifFrame && coverGifFrame.width > 0 ? coverGifFrame.width : coverImg?.naturalWidth ?? 0;
   const coverSrcH = coverGifFrame && coverGifFrame.height > 0 ? coverGifFrame.height : coverImg?.naturalHeight ?? 0;
 
-  // Ambient blurred album backdrop (skipped when user supplies a custom background video/GIF/photo)
+  // Ambient blurred album backdrop (adapts cleanly when user supplies a custom background video/GIF/photo)
   const hasBgMedia = hasCustomBackgroundMedia(layers);
   ctx.save();
   if (!hasBgMedia) {
-    ctx.fillStyle = '#121214';
+    ctx.fillStyle = '#101114';
     ctx.fillRect(0, 0, width, height);
     if (coverDrawable && coverSrcW > 0 && coverSrcH > 0) {
-      ctx.globalAlpha = 0.34;
-      ctx.filter = 'blur(64px)';
+      ctx.globalAlpha = 0.36;
+      ctx.filter = `blur(${Math.round(u * 0.08)}px)`;
       const bgScale = Math.max(width / coverSrcW, height / coverSrcH) * 1.25;
       const bw = coverSrcW * bgScale;
       const bh = coverSrcH * bgScale;
@@ -1777,43 +1792,41 @@ function renderSpotifyLyrics(
     }
   }
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0, hasBgMedia ? 'rgba(12, 12, 16, 0.24)' : 'rgba(18, 18, 22, 0.42)');
-  grad.addColorStop(0.55, hasBgMedia ? 'rgba(10, 10, 14, 0.42)' : 'rgba(14, 14, 18, 0.78)');
-  grad.addColorStop(1, hasBgMedia ? 'rgba(8, 8, 12, 0.62)' : 'rgba(10, 10, 12, 0.96)');
+  grad.addColorStop(0, hasBgMedia ? 'rgba(12, 12, 16, 0.28)' : 'rgba(18, 19, 24, 0.45)');
+  grad.addColorStop(0.55, hasBgMedia ? 'rgba(10, 10, 14, 0.46)' : 'rgba(14, 15, 19, 0.80)');
+  grad.addColorStop(1, hasBgMedia ? 'rgba(8, 8, 12, 0.68)' : 'rgba(10, 10, 12, 0.96)');
   ctx.globalAlpha = 1;
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
   ctx.restore();
 
-  // Continuous chained camera choreography (zero repetitive reset jumps!)
+  // Continuous chained camera choreography
   const safeIdx = Math.max(0, activeIdx);
   const lineProg = clamp(lineElapsed / Math.max(0.45, lineDuration), 0, 1);
   const smoothStep = (t: number) => t * t * (3 - 2 * t);
   const easeInOutCubic = (t: number) =>
     t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
-  const lineTransition = smoothStep(clamp(lineElapsed / 0.62, 0, 1));
+  const lineTransition = smoothStep(clamp(lineElapsed / 0.52, 0, 1));
   const prevIdx = Math.max(0, safeIdx - 1);
-  const virtualIdx = activeIdx < 0 ? -0.8 : lerp(prevIdx, safeIdx, lineTransition);
 
-  // Pick chained pose pair: poseFrom -> poseTo
   const poseCount = SPOTIFY_KEYFRAME_POSES.length;
   const poseFrom = SPOTIFY_KEYFRAME_POSES[safeIdx % poseCount];
   const poseTo = SPOTIFY_KEYFRAME_POSES[(safeIdx + 1) % poseCount];
   const shotEase = easeInOutCubic(lineProg);
 
   const motionScale = settings.motionIntensity;
-  const beatZoom = 1 + metrics.beatHit * 0.055 * settings.beatZoomStrength;
+  const beatZoom = 1 + metrics.beatHit * 0.036 * settings.beatZoomStrength;
 
-  // Multi-frequency organic handheld drift (non-periodic feel)
-  const driftX = (Math.sin(time * 0.67) * 0.008 + Math.sin(time * 1.43) * 0.004) * width * motionScale;
-  const driftY = (Math.cos(time * 0.53) * 0.006 + Math.sin(time * 1.19) * 0.003) * height * motionScale;
-  const driftTilt = (Math.sin(time * 0.47) * 0.008 + Math.cos(time * 1.07) * 0.004) * motionScale;
+  // Gentle organic handheld drift
+  const driftX = (Math.sin(time * 0.63) * 0.0045 + Math.sin(time * 1.37) * 0.002) * width * motionScale;
+  const driftY = (Math.cos(time * 0.51) * 0.0035 + Math.sin(time * 1.13) * 0.0015) * height * motionScale;
+  const driftTilt = (Math.sin(time * 0.45) * 0.004 + Math.cos(time * 1.03) * 0.002) * motionScale;
 
   const baseZoom =
     activeIdx < 0
-      ? 0.94 + Math.sin(time * 0.8) * 0.02
-      : lerp(1.0, lerp(poseFrom.zoom, poseTo.zoom, shotEase), clamp(motionScale, 0.35, 1.35));
+      ? 0.98 + Math.sin(time * 0.8) * 0.012
+      : lerp(1.0, lerp(poseFrom.zoom, poseTo.zoom, shotEase), clamp(motionScale, 0.25, 1.2));
   const camZoom = baseZoom * beatZoom * layer.scale;
 
   const panX =
@@ -1829,31 +1842,60 @@ function renderSpotifyLyrics(
   const yBias =
     activeIdx < 0 ? 0 : lerp(poseFrom.yBias, poseTo.yBias, shotEase) * height * motionScale;
 
-  // Virtual Spotify layout metrics
-  const cardW = isPortrait ? width * 0.86 : width * 0.62;
-  const coverSize = isPortrait ? cardW * 0.52 : Math.min(width, height) * 0.28;
-  const playerTopY = -height * 0.46;
-  const lyricsBlockTopY = playerTopY + coverSize + (isPortrait ? 250 : 180);
-  const lyricRowGap = Math.round(Math.min(width, height) * (isPortrait ? 0.13 : 0.145));
+  // === 100% PROPORTIONAL SPOTIFY LAYOUT METRICS (scales cleanly from 360px preview to 1080p60 export) ===
+  const cardW = isPortrait ? width * 0.84 : Math.min(width * 0.64, height * 1.05);
   const leftX = -cardW / 2;
-  const baseFont = Math.round(Math.min(width, height) * (isPortrait ? 0.05 : 0.048) * settings.fontSizeScale);
+  const cardPadX = Math.round(u * 0.045);
+  const contentMaxW = cardW - cardPadX * 2;
 
-  const isWordCam = settings.cameraMode === 'word' && activeIdx >= 0 && activeIdx < lyrics.length;
-  let spotifyWordCamWorldX = 0;
-  let spotifyWordCamWorldY = 0;
-  let spotifyWordWt: WordTrackState | null = null;
+  const topChromeY = -height * 0.44;
+  const coverSize = isPortrait ? cardW * 0.58 : u * 0.30;
+  const coverY = topChromeY + u * 0.068;
 
-  if (isWordCam) {
-    ctx.save();
-    ctx.font = `800 ${baseFont}px "Plus Jakarta Sans", sans-serif`;
-    const activeWords = parseEmphasisWords(lyrics[activeIdx].text);
-    const maxW = cardW - 24;
-    const rows: typeof activeWords[] = [];
-    let curRow: typeof activeWords = [];
+  const titleFont = Math.max(12, Math.round(u * 0.046));
+  const artistFont = Math.max(10, Math.round(titleFont * 0.64));
+  const metaY = isPortrait ? coverY + coverSize + u * 0.056 : coverY + coverSize * 0.34;
+  const metaX = isPortrait ? leftX : leftX + coverSize + u * 0.045;
+
+  const barY = isPortrait ? metaY + titleFont * 1.95 : coverY + coverSize + u * 0.05;
+  const barH = Math.max(3, Math.round(u * 0.0065));
+  const knobR = Math.max(4, Math.round(u * 0.011));
+  const tcFont = Math.max(9, Math.round(u * 0.021));
+  const tcY = barY + barH + Math.round(u * 0.028);
+
+  const playR = Math.max(12, Math.round(u * 0.042));
+  const ctrlY = tcY + playR + Math.round(u * 0.032);
+
+  // Lyrics Card sits cleanly BELOW player controls with zero overlap
+  const cardTop = ctrlY + playR + Math.round(u * 0.052);
+  const cardHeaderH = Math.round(u * 0.088);
+  const lyricsInnerTop = cardTop + cardHeaderH + Math.round(u * 0.025);
+
+  const baseFont = Math.max(13, Math.round(u * (isPortrait ? 0.052 : 0.048) * settings.fontSizeScale));
+  const subLh = baseFont * 1.24;
+  const lineBlockGap = Math.round(baseFont * 0.72);
+
+  // Pre-wrap ALL lyrics and compute exact cumulative Y centers so multi-line lyrics NEVER overlap!
+  interface WrappedSpotifyLine {
+    words: ReturnType<typeof parseEmphasisWords>;
+    rows: ReturnType<typeof parseEmphasisWords>[];
+    centerY: number;
+    height: number;
+  }
+
+  ctx.save();
+  ctx.font = `800 ${baseFont}px "Plus Jakarta Sans", sans-serif`;
+  const wrappedLines: WrappedSpotifyLine[] = [];
+  let cursorY = lyricsInnerTop;
+
+  for (let i = 0; i < lyrics.length; i++) {
+    const words = parseEmphasisWords(lyrics[i].text);
+    const rows: ReturnType<typeof parseEmphasisWords>[] = [];
+    let curRow: ReturnType<typeof parseEmphasisWords> = [];
     let curW = 0;
-    for (const w of activeWords) {
+    for (const w of words) {
       const ww = ctx.measureText(w.text + ' ').width;
-      if (curRow.length > 0 && curW + ww > maxW) {
+      if (curRow.length > 0 && curW + ww > contentMaxW) {
         rows.push(curRow);
         curRow = [w];
         curW = ww;
@@ -1863,60 +1905,83 @@ function renderSpotifyLyrics(
       }
     }
     if (curRow.length > 0) rows.push(curRow);
+    const blockH = Math.max(1, rows.length) * subLh;
+    const centerY = cursorY + blockH / 2;
+    wrappedLines.push({ words, rows, centerY, height: blockH });
+    cursorY += blockH + lineBlockGap;
+  }
 
-    const subLh = baseFont * 1.18;
-    const topSubY = -((rows.length - 1) * subLh) / 2;
-    const activeRowY = lyricsBlockTopY + virtualIdx * lyricRowGap;
-    const wordCenters: { x: number; y: number }[] = [];
+  const totalLyricsH = Math.max(height * 0.62, cursorY - cardTop + Math.round(u * 0.14));
 
-    rows.forEach((rowWords, rIdx) => {
-      let wx = 0;
-      const wy = topSubY + rIdx * subLh;
-      rowWords.forEach((wordObj) => {
-        const ww = ctx.measureText(wordObj.text + ' ').width;
-        const wordOnlyW = ctx.measureText(wordObj.text).width;
-        wordCenters.push({
-          x: leftX + 8 + wx + wordOnlyW * 0.5,
-          y: activeRowY + wy,
-        });
-        wx += ww;
-      });
-    });
-    ctx.restore();
+  // Compute smooth virtual vertical target between previous and active wrapped line
+  const prevLineY = wrappedLines[prevIdx]?.centerY ?? lyricsInnerTop;
+  const curLineY = wrappedLines[safeIdx]?.centerY ?? lyricsInnerTop;
+  const smoothLineY = activeIdx < 0 ? coverY + coverSize * 0.6 : lerp(prevLineY, curLineY, lineTransition);
 
+  // Word-level tracking for Per Kata camera and Ketik Per Kata animation
+  const isWordCam = settings.cameraMode === 'word' && activeIdx >= 0 && activeIdx < lyrics.length;
+  const isWordTyping = settings.typingMode === 'word' && activeIdx >= 0 && activeIdx < lyrics.length;
+  let spotifyWordCamWorldX = 0;
+  let spotifyWordCamWorldY = smoothLineY;
+  let spotifyWordWt: WordTrackState | null = null;
+
+  if ((isWordCam || isWordTyping) && activeIdx >= 0 && wrappedLines[activeIdx]) {
+    const activeWrap = wrappedLines[activeIdx];
     spotifyWordWt = computeWordTrackState(
-      activeWords.map((w) => w.text),
+      activeWrap.words.map((w) => w.text),
       lineElapsed,
       lineDuration,
       lyrics[activeIdx].words,
       lyrics[activeIdx].time
     );
-    if (wordCenters.length > 0) {
-      const prevC = wordCenters[spotifyWordWt.prevWordIdx] ?? wordCenters[0];
-      const curC = wordCenters[spotifyWordWt.activeWordIdx] ?? wordCenters[0];
-      spotifyWordCamWorldX = lerp(prevC.x, curC.x, spotifyWordWt.snapEase);
-      spotifyWordCamWorldY = lerp(prevC.y, curC.y, spotifyWordWt.snapEase);
+
+    if (isWordCam) {
+      const topSubY = -((activeWrap.rows.length - 1) * subLh) / 2;
+      const wordCenters: { x: number; y: number }[] = [];
+      activeWrap.rows.forEach((rowWords, rIdx) => {
+        let wx = 0;
+        const wy = topSubY + rIdx * subLh;
+        rowWords.forEach((wordObj) => {
+          const ww = ctx.measureText(wordObj.text + ' ').width;
+          const wordOnlyW = ctx.measureText(wordObj.text).width;
+          wordCenters.push({
+            x: leftX + cardPadX + wx + wordOnlyW * 0.5,
+            y: smoothLineY + wy,
+          });
+          wx += ww;
+        });
+      });
+
+      if (wordCenters.length > 0) {
+        const prevC = wordCenters[spotifyWordWt.prevWordIdx] ?? wordCenters[0];
+        const curC = wordCenters[spotifyWordWt.activeWordIdx] ?? wordCenters[0];
+        // Clamp horizontal camera shift so edges of the Spotify card stay comfortably visible
+        const rawWordX = lerp(prevC.x, curC.x, spotifyWordWt.snapEase);
+        spotifyWordCamWorldX = clamp(rawWordX * 0.55, -cardW * 0.22, cardW * 0.22);
+        spotifyWordCamWorldY = lerp(prevC.y, curC.y, spotifyWordWt.snapEase);
+      }
     }
   }
+  ctx.restore();
 
-  // Target Y where camera locks so the active lyric (or active word) stays centered
+  // Target world coordinates for camera lock
   const activeWorldX = isWordCam ? spotifyWordCamWorldX : 0;
   const activeWorldY =
     activeIdx < 0
-      ? playerTopY + coverSize * 0.65
+      ? coverY + coverSize * 0.62
       : isWordCam
         ? spotifyWordCamWorldY
-        : lyricsBlockTopY + virtualIdx * lyricRowGap + yBias;
+        : smoothLineY + yBias;
 
   const finalZoom =
     isWordCam && spotifyWordWt
-      ? (1.52 + (1 - spotifyWordWt.snapEase) * 0.16 * motionScale) * beatZoom * layer.scale
+      ? (1.24 + (1 - spotifyWordWt.snapEase) * 0.08 * motionScale) * beatZoom * layer.scale
       : camZoom;
   const finalTilt =
     isWordCam && spotifyWordWt
       ? lerp(
-          (spotifyWordWt.prevWordIdx % 2 === 0 ? 1 : -1) * 0.026 * motionScale,
-          (spotifyWordWt.activeWordIdx % 2 === 0 ? 1 : -1) * 0.026 * motionScale,
+          (spotifyWordWt.prevWordIdx % 2 === 0 ? 1 : -1) * 0.015 * motionScale,
+          (spotifyWordWt.activeWordIdx % 2 === 0 ? 1 : -1) * 0.015 * motionScale,
           spotifyWordWt.snapEase
         ) +
         driftTilt * 0.5 +
@@ -1933,21 +1998,55 @@ function renderSpotifyLyrics(
   ctx.scale(finalZoom, finalZoom);
   ctx.translate(-activeWorldX, -activeWorldY);
 
-  // === TOP PLAYER HEADER (Album Cover + Title + Controls + Scrubber) ===
+  // === TOP SPOTIFY CHROME BAR (Down Chevron | NOW PLAYING | Menu Dots) ===
   ctx.save();
-  // Album Cover with soft elevation shadow
+  const chromeFont = Math.max(8, Math.round(u * 0.018));
+  const chevSize = Math.max(5, Math.round(u * 0.014));
+  ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+  ctx.lineWidth = Math.max(1.5, u * 0.0035);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(leftX, topChromeY - chevSize * 0.3);
+  ctx.lineTo(leftX + chevSize * 0.75, topChromeY + chevSize * 0.4);
+  ctx.lineTo(leftX + chevSize * 1.5, topChromeY - chevSize * 0.3);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.font = `700 ${chromeFont}px "Plus Jakarta Sans", sans-serif`;
+  ctx.fillText('NOW PLAYING', 0, topChromeY);
+
+  // 3 menu dots on right
+  const dotR = Math.max(1.4, u * 0.0034);
+  const dotGap = dotR * 3.2;
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  for (let d = 0; d < 3; d++) {
+    ctx.beginPath();
+    ctx.arc(leftX + cardW - d * dotGap, topChromeY, dotR, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // === TOP PLAYER HEADER (Album Cover + Title + Verified Badge + Scrubber + Transport) ===
+  ctx.save();
   const coverX = isPortrait ? -coverSize / 2 : leftX;
+  const coverRadius = Math.max(8, Math.round(u * 0.022));
+
+  // Soft elevation shadow under album art
   ctx.save();
-  ctx.shadowColor = 'rgba(0,0,0,0.55)';
-  ctx.shadowBlur = 42;
-  ctx.shadowOffsetY = 18;
-  drawRoundedRect(ctx, coverX, playerTopY, coverSize, coverSize, 18);
-  ctx.fillStyle = '#202026';
+  ctx.shadowColor = 'rgba(0,0,0,0.52)';
+  ctx.shadowBlur = Math.round(u * 0.055);
+  ctx.shadowOffsetY = Math.round(u * 0.022);
+  drawRoundedRect(ctx, coverX, coverY, coverSize, coverSize, coverRadius);
+  ctx.fillStyle = '#1d1e24';
   ctx.fill();
   ctx.restore();
 
+  // Album artwork clipped cleanly
   ctx.save();
-  drawRoundedRect(ctx, coverX, playerTopY, coverSize, coverSize, 18);
+  drawRoundedRect(ctx, coverX, coverY, coverSize, coverSize, coverRadius);
   ctx.clip();
   if (coverDrawable && coverSrcW > 0 && coverSrcH > 0) {
     drawCroppedMedia(
@@ -1956,7 +2055,7 @@ function renderSpotifyLyrics(
       coverSrcW,
       coverSrcH,
       coverX,
-      playerTopY,
+      coverY,
       coverSize,
       coverSize,
       coverLayer?.cropZoom ?? 1,
@@ -1966,217 +2065,280 @@ function renderSpotifyLyrics(
     );
   } else {
     ctx.fillStyle = '#18181B';
-    ctx.fillRect(coverX, playerTopY, coverSize, coverSize);
+    ctx.fillRect(coverX, coverY, coverSize, coverSize);
     ctx.fillStyle = spotifyGreen;
     ctx.beginPath();
-    ctx.arc(coverX + coverSize / 2, playerTopY + coverSize / 2, coverSize * 0.28, 0, Math.PI * 2);
+    ctx.arc(coverX + coverSize / 2, coverY + coverSize / 2, coverSize * 0.26, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
 
-  // Track Title, Artist & Spotify Check Badge
-  const metaY = isPortrait ? playerTopY + coverSize + 44 : playerTopY + coverSize * 0.35;
-  const metaX = isPortrait ? leftX : leftX + coverSize + 36;
-  const titleFont = Math.round(Math.min(width, height) * 0.044);
-  const artistFont = Math.round(titleFont * 0.62);
+  // Subtle crisp rim on cover art
+  drawRoundedRect(ctx, coverX, coverY, coverSize, coverSize, coverRadius);
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+  ctx.lineWidth = Math.max(1, u * 0.0018);
+  ctx.stroke();
+
+  // Track Title, Artist & Green Saved Check Badge (with safe ellipsis so text never overlaps badge)
+  const badgeR = Math.max(7, Math.round(titleFont * 0.36));
+  const badgeX = leftX + cardW - badgeR;
+  const badgeY = metaY + titleFont * 0.32;
+  const metaMaxW = Math.max(40, badgeX - badgeR - metaX - u * 0.025);
 
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = '#FFFFFF';
   ctx.font = `800 ${titleFont}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(settings.title, metaX, metaY);
+  ctx.fillText(fitCanvasTextEllipsis(ctx, settings.title || 'Untitled', metaMaxW), metaX, metaY);
 
-  ctx.fillStyle = '#B3B3B3';
+  ctx.fillStyle = 'rgba(255,255,255,0.68)';
   ctx.font = `500 ${artistFont}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(settings.artist, metaX, metaY + titleFont * 0.92);
+  ctx.fillText(
+    fitCanvasTextEllipsis(ctx, settings.artist || 'Artist', metaMaxW),
+    metaX,
+    metaY + titleFont * 0.92
+  );
 
-  // Green verified/saved circle on right
-  const badgeR = Math.max(14, Math.round(titleFont * 0.38));
-  const badgeX = leftX + cardW - badgeR;
+  // Green saved check circle
   ctx.beginPath();
-  ctx.arc(badgeX, metaY + 8, badgeR, 0, Math.PI * 2);
+  ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
   ctx.fillStyle = spotifyGreen;
   ctx.fill();
   ctx.strokeStyle = '#09090B';
-  ctx.lineWidth = 4;
+  ctx.lineWidth = Math.max(1.8, badgeR * 0.22);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
   ctx.beginPath();
-  ctx.moveTo(badgeX - badgeR * 0.42, metaY + 8);
-  ctx.lineTo(badgeX - badgeR * 0.1, metaY + 8 + badgeR * 0.32);
-  ctx.lineTo(badgeX + badgeR * 0.44, metaY + 8 - badgeR * 0.32);
+  ctx.moveTo(badgeX - badgeR * 0.4, badgeY + badgeR * 0.02);
+  ctx.lineTo(badgeX - badgeR * 0.1, badgeY + badgeR * 0.32);
+  ctx.lineTo(badgeX + badgeR * 0.42, badgeY - badgeR * 0.28);
   ctx.stroke();
 
-  // Progress Bar
-  const barY = isPortrait ? metaY + titleFont * 1.95 : playerTopY + coverSize + 38;
+  // Slim Progress Bar + Scrubber Knob
   const prog = clamp(time / Math.max(1, duration), 0, 1);
-  drawRoundedRect(ctx, leftX, barY, cardW, 8, 4);
+  drawRoundedRect(ctx, leftX, barY, cardW, barH, barH / 2);
   ctx.fillStyle = 'rgba(255,255,255,0.22)';
   ctx.fill();
-  drawRoundedRect(ctx, leftX, barY, Math.max(10, cardW * prog), 8, 4);
+  drawRoundedRect(ctx, leftX, barY, Math.max(barH, cardW * prog), barH, barH / 2);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
 
-  // Scrubber knob
   ctx.beginPath();
-  ctx.arc(leftX + cardW * prog, barY + 4, 10, 0, Math.PI * 2);
+  ctx.arc(leftX + cardW * prog, barY + barH / 2, knobR, 0, Math.PI * 2);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
 
-  // Timestamps under progress bar
-  const tcFont = Math.max(16, Math.round(titleFont * 0.42));
+  // Proportional Timestamps
   ctx.font = `600 ${tcFont}px "JetBrains Mono", monospace`;
-  ctx.fillStyle = '#A3A3A3';
+  ctx.fillStyle = 'rgba(255,255,255,0.62)';
   const curMin = Math.floor(time / 60);
   const curSec = Math.floor(time % 60);
   const durMin = Math.floor(duration / 60);
   const durSec = Math.floor(duration % 60);
   ctx.textAlign = 'left';
-  ctx.fillText(`${curMin}:${String(curSec).padStart(2, '0')}`, leftX, barY + 28);
+  ctx.fillText(`${curMin}:${String(curSec).padStart(2, '0')}`, leftX, tcY);
   ctx.textAlign = 'right';
-  ctx.fillText(`${durMin}:${String(durSec).padStart(2, '0')}`, leftX + cardW, barY + 28);
+  ctx.fillText(`${durMin}:${String(durSec).padStart(2, '0')}`, leftX + cardW, tcY);
 
-  // Playback buttons row (Prev / Play Circle / Next)
-  const ctrlY = barY + 72;
-  const playR = Math.round(Math.min(width, height) * 0.036);
+  // Authentic Proportional Transport Controls (Shuffle | Prev | Play/Pause Circle | Next | Repeat)
   ctx.beginPath();
   ctx.arc(0, ctrlY, playR, 0, Math.PI * 2);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  // Pause bars inside circle
-  ctx.fillStyle = '#121214';
-  const pw = Math.max(5, playR * 0.19);
-  const ph = playR * 0.72;
-  ctx.fillRect(-pw * 1.4, ctrlY - ph / 2, pw, ph);
-  ctx.fillRect(pw * 0.4, ctrlY - ph / 2, pw, ph);
+  ctx.fillStyle = '#101114';
+  const pw = Math.max(3, playR * 0.18);
+  const ph = playR * 0.66;
+  ctx.fillRect(-pw * 1.45, ctrlY - ph / 2, pw, ph);
+  ctx.fillRect(pw * 0.45, ctrlY - ph / 2, pw, ph);
 
-  // Prev / Next triangles
-  const sideDist = playR * 2.5;
-  ctx.fillStyle = '#E5E5E5';
+  const skipDist = playR * 2.25;
+  const triH = playR * 0.44;
+  const triW = playR * 0.52;
+  const barW = Math.max(2, playR * 0.12);
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+
+  // Prev button
   ctx.beginPath();
-  ctx.moveTo(-sideDist - 16, ctrlY);
-  ctx.lineTo(-sideDist + 10, ctrlY - 14);
-  ctx.lineTo(-sideDist + 10, ctrlY + 14);
+  ctx.moveTo(-skipDist - triW * 0.4, ctrlY);
+  ctx.lineTo(-skipDist + triW * 0.6, ctrlY - triH);
+  ctx.lineTo(-skipDist + triW * 0.6, ctrlY + triH);
   ctx.closePath();
   ctx.fill();
-  ctx.fillRect(-sideDist - 20, ctrlY - 14, 5, 28);
+  ctx.fillRect(-skipDist - triW * 0.4 - barW, ctrlY - triH, barW, triH * 2);
 
+  // Next button
   ctx.beginPath();
-  ctx.moveTo(sideDist + 16, ctrlY);
-  ctx.lineTo(sideDist - 10, ctrlY - 14);
-  ctx.lineTo(sideDist - 10, ctrlY + 14);
+  ctx.moveTo(skipDist + triW * 0.4, ctrlY);
+  ctx.lineTo(skipDist - triW * 0.6, ctrlY - triH);
+  ctx.lineTo(skipDist - triW * 0.6, ctrlY + triH);
   ctx.closePath();
   ctx.fill();
-  ctx.fillRect(sideDist + 15, ctrlY - 14, 5, 28);
+  ctx.fillRect(skipDist + triW * 0.4, ctrlY - triH, barW, triH * 2);
+
+  // Subtle Shuffle (left) & Repeat (right) strokes matching Spotify mobile
+  const edgeDist = cardW * 0.44;
+  const iconR = playR * 0.34;
+  ctx.strokeStyle = spotifyGreen;
+  ctx.lineWidth = Math.max(1.5, u * 0.0034);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-edgeDist - iconR, ctrlY - iconR * 0.6);
+  ctx.lineTo(-edgeDist + iconR, ctrlY + iconR * 0.6);
+  ctx.moveTo(-edgeDist - iconR, ctrlY + iconR * 0.6);
+  ctx.lineTo(-edgeDist + iconR, ctrlY - iconR * 0.6);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.58)';
+  drawRoundedRect(ctx, edgeDist - iconR, ctrlY - iconR * 0.65, iconR * 2, iconR * 1.3, iconR * 0.55);
+  ctx.stroke();
   ctx.restore();
 
   // === SPOTIFY LYRICS CARD ===
-  const cardTop = lyricsBlockTopY - lyricRowGap * 1.05;
-  const cardHeight = Math.max(height * 0.85, (lyrics.length + 2) * lyricRowGap);
-  drawRoundedRect(ctx, leftX - 24, cardTop, cardW + 48, cardHeight, 28);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+  const cardRadius = Math.max(12, Math.round(u * 0.032));
+  drawRoundedRect(ctx, leftX, cardTop, cardW, totalLyricsH, cardRadius);
+  ctx.fillStyle = hasBgMedia ? 'rgba(18, 20, 26, 0.72)' : 'rgba(255, 255, 255, 0.08)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.09)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+  ctx.lineWidth = Math.max(1, u * 0.002);
   ctx.stroke();
 
-  // "Lyrics" label header
+  // Card header: "Lyrics" + subtle pill label on right
+  const headerFont = Math.max(10, Math.round(u * 0.028));
+  const headerMidY = cardTop + cardHeaderH * 0.54;
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = `700 ${Math.round(titleFont * 0.56)}px "Plus Jakarta Sans", sans-serif`;
+  ctx.font = `700 ${headerFont}px "Plus Jakarta Sans", sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('Lyrics', leftX + 8, cardTop + 44);
+  ctx.fillText('Lyrics', leftX + cardPadX, headerMidY);
 
-  // Spotify green LIVE pill dot
-  ctx.beginPath();
-  ctx.arc(leftX + cardW - 12, cardTop + 44, 7, 0, Math.PI * 2);
-  ctx.fillStyle = spotifyGreen;
+  // Subtle green SYNCED indicator pill on right of card header
+  const pillFont = Math.max(8, Math.round(u * 0.017));
+  ctx.font = `700 ${pillFont}px "JetBrains Mono", monospace`;
+  const pillText = settings.cameraMode === 'word' ? 'WORD SYNC' : 'LYRICS';
+  const pillW = ctx.measureText(pillText).width + u * 0.034;
+  const pillH = Math.round(u * 0.038);
+  const pillX = leftX + cardW - cardPadX - pillW;
+  drawRoundedRect(ctx, pillX, headerMidY - pillH / 2, pillW, pillH, pillH / 2);
+  ctx.fillStyle = 'rgba(29, 185, 84, 0.18)';
   ctx.fill();
+  ctx.fillStyle = spotifyGreen;
+  ctx.textAlign = 'center';
+  ctx.fillText(pillText, pillX + pillW / 2, headerMidY + 0.5);
 
-  // Render visible lyric lines around activeIdx with smooth focus & word-by-word highlight
+  // Subtle divider line under card header
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = Math.max(1, u * 0.0016);
+  ctx.beginPath();
+  ctx.moveTo(leftX + cardPadX, cardTop + cardHeaderH);
+  ctx.lineTo(leftX + cardW - cardPadX, cardTop + cardHeaderH);
+  ctx.stroke();
+
+  // Clip lyric rows strictly inside the lyrics card body so they never bleed over the header!
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(leftX, cardTop + cardHeaderH + 2, cardW, totalLyricsH - cardHeaderH - 4);
+  ctx.clip();
+
   const startIdx = Math.max(0, safeIdx - 4);
-  const endIdx = Math.min(lyrics.length - 1, safeIdx + 5);
+  const endIdx = Math.min(lyrics.length - 1, safeIdx + 6);
 
   for (let i = startIdx; i <= endIdx; i++) {
-    const dist = i - virtualIdx;
+    const wrap = wrappedLines[i];
+    if (!wrap) continue;
+
+    const dist = i - (activeIdx < 0 ? 0 : lerp(prevIdx, safeIdx, lineTransition));
     const absDist = Math.abs(dist);
-    const rowY = lyricsBlockTopY + i * lyricRowGap;
     const isFocused = i === activeIdx;
 
-    const lineScale = isFocused ? lerp(1.0, 1.06, lineTransition) : lerp(0.98, 0.9, clamp(absDist / 2.5, 0, 1));
-    const lineAlpha = isFocused ? 1 : clamp(0.42 - absDist * 0.08, 0.14, 0.42);
+    const lineScale = isFocused
+      ? lerp(0.99, 1.03, lineTransition)
+      : lerp(0.98, 0.94, clamp(absDist / 2.5, 0, 1));
+    const lineAlpha = isFocused ? 1 : clamp(0.46 - absDist * 0.08, 0.16, 0.46);
 
     ctx.save();
-    ctx.translate(leftX + 8, rowY);
+    ctx.translate(leftX + cardPadX, wrap.centerY);
     ctx.scale(lineScale, lineScale);
     ctx.globalAlpha = lineAlpha * layer.opacity;
 
-    if (!isFocused && absDist > 1.2 && settings.motionBlur) {
-      ctx.filter = `blur(${Math.min(4, (absDist - 1) * 1.4).toFixed(1)}px)`;
+    if (!isFocused && absDist > 1.35 && settings.motionBlur) {
+      ctx.filter = `blur(${Math.min(3, (absDist - 1.2) * 1.1).toFixed(1)}px)`;
     }
 
     ctx.font = `800 ${baseFont}px "Plus Jakarta Sans", sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
 
-    const words = parseEmphasisWords(lyrics[i].text);
-    const maxW = cardW - 24;
+    const topSubY = -((wrap.rows.length - 1) * subLh) / 2;
+    const activeWordPos = isFocused
+      ? lineProg * wrap.words.length
+      : i < activeIdx
+        ? wrap.words.length
+        : -1;
 
-    // Wrap into rows
-    const rows: typeof words[] = [];
-    let curRow: typeof words = [];
-    let curW = 0;
-    for (const w of words) {
-      const ww = ctx.measureText(w.text + ' ').width;
-      if (curRow.length > 0 && curW + ww > maxW) {
-        rows.push(curRow);
-        curRow = [w];
-        curW = ww;
-      } else {
-        curRow.push(w);
-        curW += ww;
-      }
-    }
-    if (curRow.length > 0) rows.push(curRow);
-
-    const subLh = baseFont * 1.18;
-    const topSubY = -((rows.length - 1) * subLh) / 2;
-    const activeWordPos = isFocused ? lineProg * words.length : i < activeIdx ? words.length : -1;
+    // Optional Ketik Per Kata character limit on active line
+    const cleanLineText = wrap.words.map((w) => w.text).join(' ');
+    const typedLimit =
+      isFocused && isWordTyping && spotifyWordWt
+        ? computeWordTypedCharCount(cleanLineText, spotifyWordWt, metrics.energy)
+        : cleanLineText.length;
 
     let wordCursor = 0;
-    rows.forEach((rowWords, rIdx) => {
+    let charCursor = 0;
+
+    wrap.rows.forEach((rowWords, rIdx) => {
       let wx = 0;
       const wy = topSubY + rIdx * subLh;
       rowWords.forEach((wordObj) => {
         const wText = wordObj.text + ' ';
         const ww = ctx.measureText(wText).width;
+        const wordStartChar = charCursor;
+        charCursor += wordObj.text.length + 1;
+
         if (isFocused) {
+          let displayWord = wordObj.text;
+          if (isWordTyping) {
+            const visibleInWord = clamp(typedLimit - wordStartChar, 0, wordObj.text.length);
+            displayWord = wordObj.text.slice(0, visibleInWord);
+            if (!displayWord) {
+              wx += ww;
+              wordCursor++;
+              return;
+            }
+          }
+
           const isCurWord = isWordCam && spotifyWordWt && wordCursor === spotifyWordWt.activeWordIdx;
-          const wordSung = isWordCam && spotifyWordWt
-            ? wordCursor <= spotifyWordWt.activeWordIdx
-              ? 1
-              : 0
-            : clamp(activeWordPos - wordCursor + 0.35, 0, 1);
+          const wordSung =
+            isWordCam && spotifyWordWt
+              ? wordCursor <= spotifyWordWt.activeWordIdx
+                ? 1
+                : 0
+              : clamp(activeWordPos - wordCursor + 0.35, 0, 1);
+
+          const liftPx = u * 0.008;
           const lift = isCurWord
-            ? -6 * (1 - (spotifyWordWt?.snapEase ?? 0) * 0.35)
+            ? -liftPx * (1 - (spotifyWordWt?.snapEase ?? 0) * 0.35)
             : wordSung > 0 && wordSung < 1
-              ? -5 * Math.sin(wordSung * Math.PI)
+              ? -liftPx * 0.75 * Math.sin(wordSung * Math.PI)
               : 0;
-          ctx.fillStyle =
-            isCurWord
-              ? wordObj.emphasized
-                ? spotifyGreen
-                : '#FFFFFF'
-              : wordSung > 0.25
-                ? isWordCam
-                  ? 'rgba(255, 255, 255, 0.56)'
-                  : wordObj.emphasized
-                    ? spotifyGreen
-                    : '#FFFFFF'
-                : 'rgba(255, 255, 255, 0.32)';
-          ctx.fillText(wordObj.text, wx, wy + lift);
+
+          ctx.fillStyle = isCurWord
+            ? wordObj.emphasized
+              ? spotifyGreen
+              : '#FFFFFF'
+            : wordSung > 0.25
+              ? isWordCam
+                ? 'rgba(255, 255, 255, 0.62)'
+                : wordObj.emphasized
+                  ? spotifyGreen
+                  : '#FFFFFF'
+              : 'rgba(255, 255, 255, 0.34)';
+
+          ctx.fillText(displayWord, wx, wy + lift);
         } else {
-          ctx.fillStyle = i < activeIdx ? 'rgba(255, 255, 255, 0.55)' : 'rgba(255, 255, 255, 0.72)';
+          ctx.fillStyle = i < activeIdx ? 'rgba(255, 255, 255, 0.45)' : 'rgba(255, 255, 255, 0.74)';
           ctx.fillText(wordObj.text, wx, wy);
         }
+
         wx += ww;
         wordCursor++;
       });
@@ -2185,6 +2347,7 @@ function renderSpotifyLyrics(
     ctx.restore();
   }
 
+  ctx.restore();
   ctx.restore();
 }
 
