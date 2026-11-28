@@ -2,13 +2,16 @@ import React, { useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { MOTION_TEMPLATES } from '../../templates';
 import type { CameraFollowMode, MotionTemplate } from '../../types';
-import { SaasNavbar } from './SaasNavbar';
+import { BrandLogo } from '../BrandLogo';
+import { SaasNavbar, SaasTheme } from './SaasNavbar';
 import { SaasRoute, TemplatePreviewCanvas } from './TemplatePreviewCanvas';
 
 interface LandingPageProps {
+  theme: SaasTheme;
   user: User | null;
   hasLocalProject: boolean;
   onNavigate: (route: SaasRoute) => void;
+  onToggleTheme: () => void;
   onOpenAuth: () => void;
   onUseTemplate: (tpl: MotionTemplate) => void;
 }
@@ -22,51 +25,44 @@ const SHOWCASE_IDS = [
   'openmotion-neon-outline',
 ];
 
-const WORKFLOW_STEPS = [
+const WORKFLOW_LEDGER = [
   {
-    num: '01',
-    title: 'Upload Audio & Potong Reff',
-    desc: 'Masukkan MP3 atau WAV, lalu geser handle IN/OUT di waveform untuk ambil potongan 15 sampai 30 detik yang paling pas.',
+    index: '01',
+    heading: 'Potong reff dan sinkronisasi lirik per kata',
+    detail:
+      'Masukkan MP3 atau WAV, geser handle IN/OUT di waveform untuk ambil potongan 15 sampai 30 detik, lalu isi timestamp lewat pencarian LRCLIB atau AI Transcribe per kata.',
+    actionLabel: 'Buka editor audio',
+    target: '/editor' as SaasRoute,
   },
   {
-    num: '02',
-    title: 'Auto Lirik & Pilih Template',
-    desc: 'Cari lirik tersinkronisasi dari LRCLIB, pakai AI Transcribe untuk timestamp per kata, lalu pilih satu dari 27 template siap pakai.',
+    index: '02',
+    heading: 'Ganti background dan atur komposisi langsung di kanvas',
+    detail:
+      'Semua 27 template menerima background Video, GIF animasi, PNG, atau JPG. Geser, zoom, putar, dan crop layer langsung lewat gizmo visual serta atur durasi tampil tiap aset di timeline.',
+    actionLabel: 'Lihat 27 template',
+    target: '/templates' as SaasRoute,
   },
   {
-    num: '03',
-    title: 'Atur Visual & Export 1080p60',
-    desc: 'Ganti background dengan Video, GIF, atau Foto, atur zoom/crop langsung di canvas, lalu render ke MP4 atau MOV Alpha tanpa watermark.',
+    index: '03',
+    heading: 'Render 1080p60 bersih dan simpan proyek lintas perangkat',
+    detail:
+      'Export langsung ke MP4 H.264, MOV, atau MOV Alpha transparan tanpa watermark paksa. Simpan proyek beserta file audio ke cloud kapan pun kamu ingin lanjut di perangkat lain.',
+    actionLabel: 'Kelola di dashboard',
+    target: '/dashboard' as SaasRoute,
   },
 ];
 
-const CAPABILITIES = [
-  {
-    kicker: '27 TEMPLATE',
-    title: 'Coding, macOS, Viral Ref & OpenMotion',
-    desc: 'Dari tampilan editor kode macro, autocomplete reflection, vektor sketsa, hingga kinetic typography dan dither 1-bit.',
-  },
-  {
-    kicker: 'KONTROL VISUAL',
-    title: 'Drag, Zoom, Rotate & Crop di Canvas',
-    desc: 'Geser layer langsung dengan magnetic center snap, crop rasio 1:1 sampai 9:16, dan atur durasi tampil tiap GIF atau video di timeline.',
-  },
-  {
-    kicker: 'CUSTOM BACKGROUND',
-    title: 'Video, GIF Animasi, PNG & JPG Universal',
-    desc: 'Semua 27 template mendukung ganti latar belakang kustom lengkap dengan kontrol blur, gelap/dim, speed, dan beat zoom.',
-  },
-  {
-    kicker: 'EXPORT BERSIH',
-    title: '1080p 60fps MP4, MOV & MOV Alpha',
-    desc: 'Render langsung dari browser tanpa watermark paksa. Siap masuk ke CapCut, TikTok, Instagram Reels, atau YouTube Shorts.',
-  },
-];
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 export const LandingPage: React.FC<LandingPageProps> = ({
+  theme,
   user,
   hasLocalProject,
   onNavigate,
+  onToggleTheme,
   onOpenAuth,
   onUseTemplate,
 }) => {
@@ -79,109 +75,130 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   const [heroTemplateId, setHeroTemplateId] = useState<string>(showcaseTemplates[0]?.id ?? '');
   const [heroCameraMode, setHeroCameraMode] = useState<CameraFollowMode>('word');
-  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
+  const [heroPlaying, setHeroPlaying] = useState<boolean>(() => !prefersReducedMotion());
+  const [liveCardId, setLiveCardId] = useState<string | null>(null);
 
   const activeHeroTemplate = useMemo(
     () => showcaseTemplates.find((t) => t.id === heroTemplateId) ?? showcaseTemplates[0],
     [heroTemplateId, showcaseTemplates]
   );
 
+  const flagshipTemplate = showcaseTemplates[0];
+  const secondaryTemplates = showcaseTemplates.slice(1, 5);
+
+  const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, target: SaasRoute) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    onNavigate(target);
+  };
+
   return (
-    <div className="saas-page-shell">
+    <div className="saas-page-shell" data-theme={theme}>
       <SaasNavbar
         currentRoute="/"
+        theme={theme}
         user={user}
         onNavigate={onNavigate}
+        onToggleTheme={onToggleTheme}
         onOpenAuth={onOpenAuth}
       />
 
-      <main className="saas-main">
-        {/* HERO SECTION */}
-        <section className="saas-hero">
+      <main id="main-content" className="saas-main">
+        {/* BAND 1: ASYMMETRIC EDITORIAL HERO */}
+        <section className="saas-hero" aria-labelledby="hero-heading">
           <div className="saas-hero-copy">
-            <div className="saas-kicker-pill">
-              <span className="saas-kicker-dot" aria-hidden="true" />
-              <span>100% GRATIS · TANPA WATERMARK · LANGSUNG DI BROWSER</span>
-            </div>
-
-            <h1 className="saas-hero-title">
-              Buat Video Lirik &amp; Motion Coding untuk Reels dalam Hitungan Menit.
+            <h1 id="hero-heading" className="saas-hero-title">
+              Ubah lirik dan kode jadi video <em>kinetik</em> siap tayang.
             </h1>
 
             <p className="saas-hero-desc">
-              Studio video lirik kinetik berbasis web dengan 27 template siap pakai, kamera
-              mengikuti vokal per kata, dukungan background video atau GIF animasi, dan export
-              1080p60 MP4 tanpa kunci berbayar.
+              Studio web gratis tanpa watermark untuk membuat video lirik 9:16 dan 16:9. Pilih
+              dari {MOTION_TEMPLATES.length} template coding maupun tipografi, nyalakan kamera
+              mengikuti vokal per kata, pasang background video atau GIF animasi, lalu export
+              1080p60 langsung dari browser.
             </p>
 
             <div className="saas-hero-actions">
-              <button
-                type="button"
-                className="btn-accent saas-btn-lg"
-                onClick={() => onNavigate('/editor')}
+              <a
+                href="/editor"
+                className="saas-btn-primary saas-btn-lg"
+                onClick={(e) => handleLinkClick(e, '/editor')}
               >
-                Mulai di Studio
-              </button>
-              <button
-                type="button"
-                className="btn-ghost saas-btn-lg"
-                onClick={() => onNavigate('/templates')}
+                Buka Studio Editor
+              </a>
+              <a
+                href="/templates"
+                className="saas-btn-outline saas-btn-lg"
+                onClick={(e) => handleLinkClick(e, '/templates')}
               >
-                Jelajahi {MOTION_TEMPLATES.length} Template
-              </button>
+                Lihat {MOTION_TEMPLATES.length} Template
+              </a>
             </div>
 
             {hasLocalProject && (
-              <div className="saas-resume-row">
-                <span className="saas-resume-label">Ada draf tersimpan otomatis di browser ini.</span>
-                <button
-                  type="button"
-                  className="saas-inline-link"
-                  onClick={() => onNavigate('/editor')}
+              <p className="saas-resume-row">
+                <span>Draf lokal terakhir tersimpan di browser ini.</span>{' '}
+                <a
+                  href="/editor"
+                  className="saas-text-link"
+                  onClick={(e) => handleLinkClick(e, '/editor')}
                 >
-                  Lanjutkan Proyek Terakhir &rarr;
-                </button>
-              </div>
+                  Lanjutkan proyek terakhir
+                </a>
+              </p>
             )}
 
             <dl className="saas-facts-strip">
               <div>
-                <dt>Template Aktif</dt>
-                <dd>{MOTION_TEMPLATES.length} Preset</dd>
+                <dt>Preset aktif</dt>
+                <dd>{MOTION_TEMPLATES.length} template</dd>
               </div>
               <div>
-                <dt>Output Video</dt>
-                <dd>1080p 60fps</dd>
+                <dt>Format output</dt>
+                <dd>1080p60 MP4 / MOV</dd>
               </div>
               <div>
-                <dt>Biaya &amp; Watermark</dt>
-                <dd>Gratis Penuh</dd>
+                <dt>Akses fitur</dt>
+                <dd>Gratis tanpa watermark</dd>
               </div>
             </dl>
           </div>
 
-          {/* LIVE INTERACTIVE CANVAS PREVIEW */}
           {activeHeroTemplate && (
-            <div className="saas-hero-preview">
+            <div className="saas-hero-preview" aria-label="Pratinjau langsung template">
               <div className="saas-preview-topbar">
                 <div className="saas-preview-meta">
-                  <span className="saas-preview-badge">{activeHeroTemplate.tag}</span>
+                  <span className="saas-spec-tag">{activeHeroTemplate.tag}</span>
                   <span className="saas-preview-name">{activeHeroTemplate.name}</span>
                 </div>
-                <div className="saas-preview-cam-toggle" role="group" aria-label="Mode Kamera Preview">
+
+                <div className="saas-preview-controls">
+                  <div className="saas-seg-group" role="group" aria-label="Mode kamera pratinjau">
+                    <button
+                      type="button"
+                      className={heroCameraMode === 'line' ? 'is-active' : ''}
+                      aria-pressed={heroCameraMode === 'line'}
+                      onClick={() => setHeroCameraMode('line')}
+                    >
+                      Kalimat
+                    </button>
+                    <button
+                      type="button"
+                      className={heroCameraMode === 'word' ? 'is-active' : ''}
+                      aria-pressed={heroCameraMode === 'word'}
+                      onClick={() => setHeroCameraMode('word')}
+                    >
+                      Per Kata
+                    </button>
+                  </div>
+
                   <button
                     type="button"
-                    className={heroCameraMode === 'line' ? 'is-active' : ''}
-                    onClick={() => setHeroCameraMode('line')}
+                    className="saas-pause-btn"
+                    aria-pressed={!heroPlaying}
+                    onClick={() => setHeroPlaying((p) => !p)}
                   >
-                    Kalimat
-                  </button>
-                  <button
-                    type="button"
-                    className={heroCameraMode === 'word' ? 'is-active' : ''}
-                    onClick={() => setHeroCameraMode('word')}
-                  >
-                    Per Kata
+                    {heroPlaying ? 'Jeda' : 'Putar'}
                   </button>
                 </div>
               </div>
@@ -189,13 +206,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="saas-preview-stage">
                 <TemplatePreviewCanvas
                   template={activeHeroTemplate}
-                  animate={true}
+                  animate={heroPlaying}
                   cameraMode={heroCameraMode}
                   className="saas-hero-canvas"
                 />
               </div>
 
-              <div className="saas-preview-switcher" role="tablist" aria-label="Pilih Template Demo">
+              <div className="saas-preview-switcher" role="tablist" aria-label="Pilih template demo">
                 {showcaseTemplates.map((tpl) => (
                   <button
                     key={tpl.id}
@@ -211,10 +228,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               </div>
 
               <div className="saas-preview-footer">
-                <span className="saas-preview-ratio">{activeHeroTemplate.aspectRatio} · Live Canvas</span>
+                <span className="saas-mono-spec">
+                  {activeHeroTemplate.aspectRatio} · {activeHeroTemplate.bpm} BPM ·{' '}
+                  {heroPlaying ? 'Sedang berputar' : 'Dijeda'}
+                </span>
                 <button
                   type="button"
-                  className="btn-accent saas-edit-tpl-btn"
+                  className="saas-btn-primary saas-btn-sm"
                   onClick={() => onUseTemplate(activeHeroTemplate)}
                 >
                   Edit Template Ini
@@ -224,124 +244,191 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           )}
         </section>
 
-        {/* 3-STEP WORKFLOW */}
-        <section className="saas-section" aria-labelledby="workflow-heading">
-          <div className="saas-section-head">
-            <span className="saas-section-kicker">ALUR KERJA</span>
-            <h2 id="workflow-heading">Dari file MP3 sampai video jadi dalam 3 langkah.</h2>
-          </div>
-
-          <div className="saas-steps-grid">
-            {WORKFLOW_STEPS.map((step) => (
-              <article key={step.num} className="saas-step-card">
-                <span className="saas-step-num">{step.num}</span>
-                <h3>{step.title}</h3>
-                <p>{step.desc}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* FEATURED 6 TEMPLATES */}
-        <section className="saas-section" aria-labelledby="featured-heading">
-          <div className="saas-section-head saas-section-head-row">
-            <div>
-              <span className="saas-section-kicker">PILIHAN TEMPLATE</span>
-              <h2 id="featured-heading">Arahkan kursor untuk preview gerak langsung.</h2>
-            </div>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => onNavigate('/templates')}
-            >
-              Lihat Semua {MOTION_TEMPLATES.length} Template &rarr;
-            </button>
-          </div>
-
-          <div className="saas-tpl-grid">
-            {showcaseTemplates.map((tpl) => {
-              const isHovered = hoveredCardId === tpl.id;
-              return (
-                <article
-                  key={tpl.id}
-                  className="saas-tpl-card"
-                  onMouseEnter={() => setHoveredCardId(tpl.id)}
-                  onMouseLeave={() => setHoveredCardId((cur) => (cur === tpl.id ? null : cur))}
-                  onFocus={() => setHoveredCardId(tpl.id)}
-                  onBlur={() => setHoveredCardId((cur) => (cur === tpl.id ? null : cur))}
-                >
-                  <div className="saas-tpl-thumb">
-                    <TemplatePreviewCanvas
-                      template={tpl}
-                      animate={isHovered}
-                      cameraMode="word"
-                      className="saas-tpl-canvas"
-                    />
-                    <span className="saas-tpl-ratio-badge">{tpl.aspectRatio}</span>
-                    {isHovered && <span className="saas-tpl-live-badge">LIVE</span>}
-                  </div>
-                  <div className="saas-tpl-body">
-                    <div className="saas-tpl-meta">
-                      <span className="saas-tpl-tag">{tpl.tag}</span>
-                      <span className="saas-tpl-cat">{tpl.category === 'coding' ? 'Coding' : 'Kinetic'}</span>
-                    </div>
-                    <h3>{tpl.name}</h3>
-                    <p>{tpl.description}</p>
-                    <button
-                      type="button"
-                      className="btn-ghost saas-tpl-use-btn"
-                      onClick={() => onUseTemplate(tpl)}
-                    >
-                      Pakai Template
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* CAPABILITIES BENTO */}
-        <section className="saas-section" aria-labelledby="capabilities-heading">
-          <div className="saas-section-head">
-            <span className="saas-section-kicker">FITUR INTI</span>
-            <h2 id="capabilities-heading">Semua fitur studio terbuka penuh sejak hari pertama.</h2>
-          </div>
-
-          <div className="saas-bento-grid">
-            {CAPABILITIES.map((item) => (
-              <article key={item.kicker} className="saas-bento-card">
-                <span className="saas-bento-kicker">{item.kicker}</span>
-                <h3>{item.title}</h3>
-                <p>{item.desc}</p>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* FINAL CTA BANNER */}
-        <section className="saas-bottom-cta">
-          <div>
-            <h2>Siap bikin video lirik pertama kamu?</h2>
+        {/* BAND 2: EDITORIAL WORKFLOW LEDGER (FULL-WIDTH HAIRLINE ROWS, RHYTHM 3) */}
+        <section className="saas-ledger-section" aria-labelledby="ledger-heading">
+          <div className="saas-ledger-intro">
+            <h2 id="ledger-heading">
+              Dirancang seperti meja <em>editing</em>, bukan halaman brosur.
+            </h2>
             <p>
-              Buka studio langsung tanpa daftar akun, atau login gratis untuk simpan proyek beserta
-              audio dan asset ke cloud.
+              Setiap kontrol yang dibutuhkan untuk merapikan lirik, mengganti latar, dan merender
+              klip tersedia di satu layar studio tanpa instalasi aplikasi tambahan.
             </p>
           </div>
-          <div className="saas-bottom-cta-actions">
-            <button
-              type="button"
-              className="btn-accent saas-btn-lg"
-              onClick={() => onNavigate('/editor')}
+
+          <ol className="saas-ledger-list">
+            {WORKFLOW_LEDGER.map((row) => (
+              <li key={row.index} className="saas-ledger-row">
+                <div className="saas-ledger-title-col">
+                  <span className="saas-ledger-index">{row.index}</span>
+                  <h3>{row.heading}</h3>
+                </div>
+                <p className="saas-ledger-detail">{row.detail}</p>
+                <div className="saas-ledger-action">
+                  <a
+                    href={row.target}
+                    className="saas-text-link"
+                    onClick={(e) => handleLinkClick(e, row.target)}
+                  >
+                    {row.actionLabel}
+                  </a>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
+
+        {/* BAND 3: ASYMMETRIC TEMPLATE SHOWCASE (1 FLAGSHIP + 4 COMPACT REELS) */}
+        <section className="saas-showcase-section" aria-labelledby="showcase-heading">
+          <div className="saas-section-head-split">
+            <div>
+              <h2 id="showcase-heading">
+                Pilihan template <em>langsung jalan</em> di kanvas.
+              </h2>
+              <p>
+                Nyalakan pratinjau pada kartu mana saja atau buka langsung ke editor untuk
+                mengganti lirik, warna, dan background.
+              </p>
+            </div>
+            <a
+              href="/templates"
+              className="saas-btn-outline"
+              onClick={(e) => handleLinkClick(e, '/templates')}
             >
-              Buka Studio Sekarang
-            </button>
+              Buka galeri {MOTION_TEMPLATES.length} template
+            </a>
+          </div>
+
+          <div className="saas-asymmetric-grid">
+            {flagshipTemplate && (
+              <article
+                className="saas-flagship-card"
+                onMouseEnter={() => setLiveCardId(flagshipTemplate.id)}
+                onMouseLeave={() =>
+                  setLiveCardId((cur) => (cur === flagshipTemplate.id ? null : cur))
+                }
+              >
+                <div className="saas-flagship-stage">
+                  <TemplatePreviewCanvas
+                    template={flagshipTemplate}
+                    animate={liveCardId === flagshipTemplate.id}
+                    cameraMode="word"
+                    className="saas-tpl-canvas"
+                  />
+                  <span className="saas-thumb-ratio">{flagshipTemplate.aspectRatio}</span>
+                </div>
+
+                <div className="saas-flagship-body">
+                  <div className="saas-card-meta-row">
+                    <span className="saas-spec-tag">{flagshipTemplate.tag}</span>
+                    <span className="saas-mono-spec">{flagshipTemplate.bpm} BPM</span>
+                  </div>
+                  <h3>{flagshipTemplate.name}</h3>
+                  <p>{flagshipTemplate.description}</p>
+                  <div className="saas-card-btn-row">
+                    <button
+                      type="button"
+                      className="saas-btn-primary"
+                      onClick={() => onUseTemplate(flagshipTemplate)}
+                    >
+                      Pakai di Studio
+                    </button>
+                    <button
+                      type="button"
+                      className="saas-btn-outline"
+                      aria-pressed={liveCardId === flagshipTemplate.id}
+                      onClick={() =>
+                        setLiveCardId((cur) =>
+                          cur === flagshipTemplate.id ? null : flagshipTemplate.id
+                        )
+                      }
+                    >
+                      {liveCardId === flagshipTemplate.id ? 'Jeda Preview' : 'Putar Preview'}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            )}
+
+            <div className="saas-secondary-grid">
+              {secondaryTemplates.map((tpl) => {
+                const isLive = liveCardId === tpl.id;
+                return (
+                  <article
+                    key={tpl.id}
+                    className={`saas-reel-card ${isLive ? 'is-live' : ''}`}
+                    onMouseEnter={() => setLiveCardId(tpl.id)}
+                    onMouseLeave={() => setLiveCardId((cur) => (cur === tpl.id ? null : cur))}
+                  >
+                    <div className="saas-reel-thumb">
+                      <TemplatePreviewCanvas
+                        template={tpl}
+                        animate={isLive}
+                        cameraMode="word"
+                        className="saas-tpl-canvas"
+                      />
+                      <span className="saas-thumb-ratio">{tpl.aspectRatio}</span>
+                    </div>
+
+                    <div className="saas-reel-body">
+                      <div className="saas-card-meta-row">
+                        <span className="saas-spec-tag">{tpl.tag}</span>
+                        <span className="saas-mono-spec">
+                          {tpl.category === 'coding' ? 'Coding' : 'Kinetic'}
+                        </span>
+                      </div>
+                      <h3>{tpl.name}</h3>
+                      <p>{tpl.description}</p>
+                      <div className="saas-card-btn-row">
+                        <button
+                          type="button"
+                          className="saas-btn-primary saas-btn-sm"
+                          onClick={() => onUseTemplate(tpl)}
+                        >
+                          Pakai
+                        </button>
+                        <button
+                          type="button"
+                          className="saas-btn-outline saas-btn-sm"
+                          aria-pressed={isLive}
+                          onClick={() => setLiveCardId((cur) => (cur === tpl.id ? null : tpl.id))}
+                        >
+                          {isLive ? 'Jeda' : 'Preview'}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* BAND 4: EDITORIAL CLOSING STRIP */}
+        <section className="saas-closing-strip" aria-labelledby="closing-heading">
+          <div className="saas-closing-copy">
+            <h2 id="closing-heading">
+              Mulai mengedit tanpa daftar akun, atau simpan proyek di cloud gratis.
+            </h2>
+            <p>
+              Seluruh 27 template, pengaturan background video dan GIF, kamera per kata, dan
+              export 1080p60 terbuka penuh tanpa batas percobaan.
+            </p>
+          </div>
+          <div className="saas-closing-actions">
+            <a
+              href="/editor"
+              className="saas-btn-primary saas-btn-lg"
+              onClick={(e) => handleLinkClick(e, '/editor')}
+            >
+              Buka Studio Editor
+            </a>
             <button
               type="button"
-              className="btn-ghost saas-btn-lg"
+              className="saas-btn-outline saas-btn-lg"
               onClick={user ? () => onNavigate('/dashboard') : onOpenAuth}
             >
-              {user ? 'Buka Dashboard Cloud' : 'Daftar / Login Gratis'}
+              {user ? 'Buka Dashboard Cloud' : 'Daftar Akun Cloud Gratis'}
             </button>
           </div>
         </section>
@@ -349,25 +436,24 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
       <footer className="saas-footer">
         <div className="saas-footer-inner">
-          <div className="saas-footer-brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span>KINETIC // LIRIK STUDIO</span>
-          </div>
-          <div className="saas-footer-links">
-            <button type="button" onClick={() => onNavigate('/')}>
+          <BrandLogo size={26} showWordmark subtitle="LIRIK STUDIO" />
+          <nav className="saas-footer-links" aria-label="Navigasi Footer">
+            <a href="/" onClick={(e) => handleLinkClick(e, '/')}>
               Beranda
-            </button>
-            <button type="button" onClick={() => onNavigate('/templates')}>
+            </a>
+            <a href="/templates" onClick={(e) => handleLinkClick(e, '/templates')}>
               Template
-            </button>
-            <button type="button" onClick={() => onNavigate('/dashboard')}>
+            </a>
+            <a href="/dashboard" onClick={(e) => handleLinkClick(e, '/dashboard')}>
               Dashboard
-            </button>
-            <button type="button" onClick={() => onNavigate('/editor')}>
+            </a>
+            <a href="/editor" onClick={(e) => handleLinkClick(e, '/editor')}>
               Studio
-            </button>
-          </div>
-          <span className="saas-footer-note">Full Free Edition · Tanpa Watermark</span>
+            </a>
+          </nav>
+          <span className="saas-mono-spec">
+            Edisi Gratis Penuh · Tema {theme === 'dark' ? 'Gelap' : 'Terang'}
+          </span>
         </div>
       </footer>
     </div>

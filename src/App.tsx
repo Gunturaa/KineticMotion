@@ -1,10 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { BrandLogo } from './components/BrandLogo';
 import { CloudModal } from './components/CloudModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LyricEditor } from './components/LyricEditor';
 import { DashboardPage } from './components/saas/DashboardPage';
 import { LandingPage } from './components/saas/LandingPage';
+import type { SaasTheme } from './components/saas/SaasNavbar';
 import type { SaasRoute } from './components/saas/TemplatePreviewCanvas';
 import { TemplatesPage } from './components/saas/TemplatesPage';
 import { ClipMode, StageCanvas } from './components/StageCanvas';
@@ -113,11 +115,31 @@ function resolveRouteFromPathname(pathname: string): SaasRoute {
   return '/';
 }
 
+const THEME_STORAGE_KEY = 'kinetic_saas_theme_v1';
+
+function readInitialTheme(): SaasTheme {
+  if (typeof window === 'undefined') return 'light';
+  const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+  if (stored === 'dark' || stored === 'light') return stored;
+  return 'light';
+}
+
 export const App: React.FC = () => {
   const savedBoot = useMemo(() => loadProjectFromLocalStorage(), []);
   const [route, setRoute] = useState<SaasRoute>(() =>
     typeof window !== 'undefined' ? resolveRouteFromPathname(window.location.pathname) : '/'
   );
+  const [saasTheme, setSaasTheme] = useState<SaasTheme>(readInitialTheme);
+
+  const handleToggleSaasTheme = useCallback(() => {
+    setSaasTheme((prev) => {
+      const next: SaasTheme = prev === 'light' ? 'dark' : 'light';
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      }
+      return next;
+    });
+  }, []);
 
   const [lyrics, setLyrics] = useState<LyricLine[]>(() => savedBoot?.lyrics ?? SAMPLE_LYRICS);
   const [settings, setSettings] = useState<ProjectSettings>(
@@ -1294,9 +1316,11 @@ export const App: React.FC = () => {
     return (
       <>
         <LandingPage
+          theme={saasTheme}
           user={user}
           hasLocalProject={Boolean(savedBoot)}
           onNavigate={(next) => navigate(next)}
+          onToggleTheme={handleToggleSaasTheme}
           onOpenAuth={() => setCloudModalOpen(true)}
           onUseTemplate={handleUseTemplateFromSaas}
         />
@@ -1309,8 +1333,10 @@ export const App: React.FC = () => {
     return (
       <>
         <TemplatesPage
+          theme={saasTheme}
           user={user}
           onNavigate={(next) => navigate(next)}
+          onToggleTheme={handleToggleSaasTheme}
           onOpenAuth={() => setCloudModalOpen(true)}
           onUseTemplate={handleUseTemplateFromSaas}
         />
@@ -1323,6 +1349,7 @@ export const App: React.FC = () => {
     return (
       <>
         <DashboardPage
+          theme={saasTheme}
           user={user}
           hasLocalProject={Boolean(savedBoot)}
           localProjectTitle={settings.title}
@@ -1330,6 +1357,7 @@ export const App: React.FC = () => {
           isBusy={cloudBusy}
           busyMessage={cloudBusyMessage}
           onNavigate={(next) => navigate(next)}
+          onToggleTheme={handleToggleSaasTheme}
           onOpenAuth={() => setCloudModalOpen(true)}
           onOpenCloudProject={handleOpenCloudProject}
           onSignOut={handleSignOut}
@@ -1349,7 +1377,7 @@ export const App: React.FC = () => {
             onClick={() => navigate('/')}
             title="Kembali ke Beranda"
           >
-            <span className="brand-mark" aria-hidden="true" />
+            <BrandLogo size={26} showWordmark={false} />
             <h1>
               <span className="brand-full">KINETIC // LIRIK STUDIO</span>
               <span className="brand-short">KINETIC</span>

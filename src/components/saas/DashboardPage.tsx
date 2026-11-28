@@ -7,10 +7,11 @@ import {
 } from '../../lib/cloudProjects';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { MOTION_TEMPLATES } from '../../templates';
-import { SaasNavbar } from './SaasNavbar';
+import { SaasNavbar, SaasTheme } from './SaasNavbar';
 import type { SaasRoute } from './TemplatePreviewCanvas';
 
 interface DashboardPageProps {
+  theme: SaasTheme;
   user: User | null;
   hasLocalProject: boolean;
   localProjectTitle: string;
@@ -18,6 +19,7 @@ interface DashboardPageProps {
   isBusy: boolean;
   busyMessage: string | null;
   onNavigate: (route: SaasRoute) => void;
+  onToggleTheme: () => void;
   onOpenAuth: () => void;
   onOpenCloudProject: (record: CloudProjectRecord) => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -38,6 +40,7 @@ function formatUpdatedAt(iso: string): string {
 }
 
 export const DashboardPage: React.FC<DashboardPageProps> = ({
+  theme,
   user,
   hasLocalProject,
   localProjectTitle,
@@ -45,6 +48,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   isBusy,
   busyMessage,
   onNavigate,
+  onToggleTheme,
   onOpenAuth,
   onOpenCloudProject,
   onSignOut,
@@ -90,77 +94,83 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     }
   };
 
+  const handleLinkClick = (e: React.MouseEvent<HTMLAnchorElement>, target: SaasRoute) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+    e.preventDefault();
+    onNavigate(target);
+  };
+
   return (
-    <div className="saas-page-shell">
+    <div className="saas-page-shell" data-theme={theme}>
       <SaasNavbar
         currentRoute="/dashboard"
+        theme={theme}
         user={user}
         onNavigate={onNavigate}
+        onToggleTheme={onToggleTheme}
         onOpenAuth={onOpenAuth}
       />
 
-      <main className="saas-main saas-dashboard-main">
+      <main id="main-content" className="saas-main saas-dashboard-main">
         <header className="saas-page-header">
           <div>
-            <span className="saas-section-kicker">WORKSPACE · FULL FREE EDITION</span>
-            <h1>Dashboard Proyek</h1>
+            <h1>
+              Ruang kerja <em>proyek</em> kamu.
+            </h1>
             <p>
               {user
-                ? `Masuk sebagai ${user.email}. Simpan proyek, audio MP3, dan media kustom agar bisa dibuka dari perangkat mana saja.`
-                : 'Kelola proyek lokal atau login gratis untuk menyinkronkan proyek dan audio ke cloud.'}
+                ? `Masuk sebagai ${user.email}. Buka ulang proyek yang tersimpan di cloud atau buat kanvas baru.`
+                : 'Lanjutkan draf lokal di browser ini atau login gratis untuk menyimpan proyek dan audio ke cloud.'}
             </p>
           </div>
           <div className="saas-header-cta-group">
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => onNavigate('/templates')}
+            <a
+              href="/templates"
+              className="saas-btn-outline"
+              onClick={(e) => handleLinkClick(e, '/templates')}
             >
-              Jelajahi Template
-            </button>
-            <button
-              type="button"
-              className="btn-accent"
-              onClick={() => onNavigate('/editor')}
+              Pilih Template
+            </a>
+            <a
+              href="/editor"
+              className="saas-btn-primary"
+              onClick={(e) => handleLinkClick(e, '/editor')}
             >
-              + Proyek Baru
-            </button>
+              Buat Proyek Baru
+            </a>
           </div>
         </header>
 
-        {/* WORKSPACE SUMMARY STRIP */}
-        <section className="saas-stats-strip" aria-label="Ringkasan Workspace">
-          <div className="saas-stat-box">
-            <span className="saas-stat-label">Paket Aktif</span>
-            <strong className="saas-stat-value saas-stat-free">Gratis Penuh · Tanpa Watermark</strong>
+        {/* COMPACT REAL-DATA WORKSPACE BAR */}
+        <dl className="saas-workspace-facts" aria-label="Status workspace">
+          <div>
+            <dt>Akses</dt>
+            <dd className="saas-status-free">Gratis penuh, tanpa watermark</dd>
           </div>
-          <div className="saas-stat-box">
-            <span className="saas-stat-label">Template Tersedia</span>
-            <strong className="saas-stat-value">{MOTION_TEMPLATES.length} Template</strong>
+          <div>
+            <dt>Template siap pakai</dt>
+            <dd>{MOTION_TEMPLATES.length} preset</dd>
           </div>
-          <div className="saas-stat-box">
-            <span className="saas-stat-label">Proyek Cloud</span>
-            <strong className="saas-stat-value">
-              {user ? `${projects.length} Proyek` : 'Belum Login'}
-            </strong>
+          <div>
+            <dt>Penyimpanan cloud</dt>
+            <dd>{user ? `${projects.length} proyek tersimpan` : 'Mode lokal (belum login)'}</dd>
           </div>
-        </section>
+        </dl>
 
-        {/* LOCAL AUTOSAVE CARD */}
         {hasLocalProject && (
-          <section className="saas-local-banner">
+          <section className="saas-local-banner" aria-labelledby="local-draft-heading">
             <div>
-              <span className="saas-section-kicker">DRAF BROWSER LOKAL</span>
-              <h2>{localProjectTitle || 'Proyek Terakhir'}</h2>
-              <p>Tersimpan otomatis di penyimpanan lokal browser ini. Klik untuk lanjut mengedit.</p>
+              <span className="saas-mono-spec">Draf otomatis di browser ini</span>
+              <h2 id="local-draft-heading">{localProjectTitle || 'Proyek Terakhir'}</h2>
+              <p>Perubahan terakhir di studio tersimpan lokal dan siap dilanjutkan kapan saja.</p>
             </div>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => onNavigate('/editor')}
+            <a
+              href="/editor"
+              className="saas-btn-outline"
+              onClick={(e) => handleLinkClick(e, '/editor')}
             >
-              Lanjutkan di Studio &rarr;
-            </button>
+              Lanjutkan di Studio
+            </a>
           </section>
         )}
 
@@ -172,77 +182,77 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
         {errorMsg && (
           <div className="saas-error-banner" role="alert">
-            <span>{errorMsg}</span>
-            <button type="button" className="btn-ghost" onClick={fetchProjects}>
-              Coba Lagi
+            <span>Terjadi kendala saat mengambil data cloud: {errorMsg}</span>
+            <button type="button" className="saas-btn-outline saas-btn-sm" onClick={fetchProjects}>
+              Muat Ulang
             </button>
           </div>
         )}
 
-        {/* CLOUD SECTION */}
         {!user ? (
-          <section className="saas-guest-card">
+          <section className="saas-guest-card" aria-labelledby="guest-cloud-heading">
             <div className="saas-guest-copy">
-              <span className="saas-section-kicker">CLOUD SYNC OPSIONAL</span>
-              <h2>Login Gratis untuk Simpan Proyek di Cloud</h2>
+              <h2 id="guest-cloud-heading">Sinkronisasi Cloud bersifat opsional</h2>
               <p>
-                Tanpa login pun kamu sudah bisa memakai seluruh {MOTION_TEMPLATES.length} template
-                dan export 1080p60. Login hanya diperlukan jika ingin menyimpan proyek, file audio
-                MP3, dan AI Transcribe lintas perangkat.
+                Kamu tetap bisa menggunakan seluruh {MOTION_TEMPLATES.length} template dan export
+                1080p60 tanpa login. Buat akun gratis hanya jika kamu ingin menyimpan proyek, file
+                audio MP3, serta akses AI Transcribe lintas perangkat.
               </p>
             </div>
             <div className="saas-guest-actions">
-              <button type="button" className="btn-accent saas-btn-lg" onClick={onOpenAuth}>
-                Masuk / Daftar Gratis
+              <button type="button" className="saas-btn-primary saas-btn-lg" onClick={onOpenAuth}>
+                Masuk atau Daftar Gratis
               </button>
-              <button
-                type="button"
-                className="btn-ghost saas-btn-lg"
-                onClick={() => onNavigate('/editor')}
+              <a
+                href="/editor"
+                className="saas-btn-outline saas-btn-lg"
+                onClick={(e) => handleLinkClick(e, '/editor')}
               >
-                Buka Studio Tanpa Login
-              </button>
+                Lanjut ke Studio Tanpa Login
+              </a>
             </div>
           </section>
         ) : (
           <section className="saas-cloud-section" aria-labelledby="cloud-projects-heading">
-            <div className="saas-section-head saas-section-head-row">
-              <div>
-                <h2 id="cloud-projects-heading">Proyek Cloud Kamu</h2>
-              </div>
+            <div className="saas-section-head-split">
+              <h2 id="cloud-projects-heading">Proyek tersimpan di Cloud</h2>
               <div className="saas-cloud-toolbar">
                 <button
                   type="button"
-                  className="btn-ghost"
+                  className="saas-btn-outline saas-btn-sm"
                   onClick={fetchProjects}
                   disabled={loading}
                 >
-                  {loading ? 'Memuat...' : 'Refresh'}
+                  {loading ? 'Memuat...' : 'Refresh Daftar'}
                 </button>
-                <button type="button" className="btn-ghost" onClick={onSignOut}>
-                  Keluar
+                <button
+                  type="button"
+                  className="saas-btn-outline saas-btn-sm"
+                  onClick={onSignOut}
+                >
+                  Keluar Akun
                 </button>
               </div>
             </div>
 
             {loading && projects.length === 0 ? (
-              <div className="saas-empty-state">
-                <p>Memuat daftar proyek cloud...</p>
+              <div className="saas-empty-state" role="status">
+                <p>Sedang mengambil daftar proyek cloud dari Supabase...</p>
               </div>
             ) : projects.length === 0 ? (
               <div className="saas-empty-state">
-                <h3>Belum ada proyek di cloud</h3>
+                <h3>Belum ada proyek yang disimpan ke cloud</h3>
                 <p>
-                  Buka Studio, buat video lirik kamu, lalu klik tombol <strong>Cloud</strong> di
-                  pojok kanan atas untuk menyimpannya ke sini.
+                  Buka Studio, susun lirik dan template kamu, lalu tekan tombol Cloud di bagian
+                  atas studio agar proyek tampil di halaman ini.
                 </p>
-                <button
-                  type="button"
-                  className="btn-accent"
-                  onClick={() => onNavigate('/editor')}
+                <a
+                  href="/editor"
+                  className="saas-btn-primary"
+                  onClick={(e) => handleLinkClick(e, '/editor')}
                 >
                   Buat Proyek Pertama
-                </button>
+                </a>
               </div>
             ) : (
               <div className="saas-projects-grid">
@@ -257,14 +267,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       key={rec.id}
                       className={`saas-project-card ${isActive ? 'is-active' : ''}`}
                     >
-                      <div className="saas-project-top">
-                        <span className="saas-tpl-tag">
+                      <div className="saas-card-meta-row">
+                        <span className="saas-spec-tag">
                           {rec.settings?.aspectRatio || '9:16'} · {tplName}
                         </span>
-                        {isActive && <span className="saas-active-pill">Aktif</span>}
+                        {isActive && <span className="saas-active-pill">Sedang dibuka</span>}
                       </div>
 
-                      <h3>{rec.title || 'Untitled Project'}</h3>
+                      <h3>{rec.title || 'Proyek Tanpa Judul'}</h3>
                       <p className="saas-project-artist">
                         {rec.artist || 'Tanpa nama artis'} · {rec.lyrics?.length ?? 0} baris lirik
                       </p>
@@ -274,10 +284,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <span>Diubah {formatUpdatedAt(rec.updated_at)}</span>
                       </div>
 
-                      <div className="saas-project-actions">
+                      <div className="saas-card-btn-row">
                         <button
                           type="button"
-                          className="btn-accent"
+                          className="saas-btn-primary saas-btn-sm"
                           disabled={isBusy || deletingId === rec.id}
                           onClick={() => onOpenCloudProject(rec)}
                         >
@@ -285,7 +295,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </button>
                         <button
                           type="button"
-                          className="btn-ghost saas-btn-danger-ghost"
+                          className="saas-btn-outline saas-btn-sm saas-btn-danger"
                           disabled={isBusy || deletingId === rec.id}
                           onClick={() => handleDelete(rec)}
                         >
