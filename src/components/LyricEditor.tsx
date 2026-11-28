@@ -38,6 +38,7 @@ interface LyricEditorProps {
   onOpenLogin: () => void;
   onOpenTrimmer: () => void;
   onAudioUpload: (file: File) => void;
+  onLoadDemoAudio: () => void;
   onCoverUpload: (file: File) => void;
   onBackgroundUpload: (file: File) => void;
   onClearBackground: () => void;
@@ -70,6 +71,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   onOpenLogin,
   onOpenTrimmer,
   onAudioUpload,
+  onLoadDemoAudio,
   onCoverUpload,
   onBackgroundUpload,
   onClearBackground,
@@ -350,14 +352,26 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
               e.target.value = '';
             }}
           />
-          <button
-            type="button"
-            className="btn-surface"
-            onClick={() => audioInputRef.current?.click()}
-          >
-            <UploadIcon size={15} />
-            <span>{audioName ? audioName : 'Upload Audio (MP3/WAV)'}</span>
-          </button>
+          <div className="bg-upload-row">
+            <button
+              type="button"
+              className="btn-surface"
+              onClick={() => audioInputRef.current?.click()}
+            >
+              <UploadIcon size={15} />
+              <span>{audioName ? audioName : 'Upload Audio (MP3/WAV)'}</span>
+            </button>
+            {!audioName && (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={onLoadDemoAudio}
+                title="Muat beat demo 120 BPM bebas royalti untuk langsung coba playback & export"
+              >
+                Audio Demo
+              </button>
+            )}
+          </div>
 
           <input
             ref={coverInputRef}

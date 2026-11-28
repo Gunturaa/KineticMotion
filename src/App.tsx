@@ -1,19 +1,37 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { BrandLogo } from './components/BrandLogo';
-import { CloudModal } from './components/CloudModal';
-import { InspectorPanel } from './components/InspectorPanel';
-import { LyricEditor } from './components/LyricEditor';
-import { DashboardPage } from './components/saas/DashboardPage';
-import { LandingPage } from './components/saas/LandingPage';
 import type { SaasTheme } from './components/saas/SaasNavbar';
 import type { SaasRoute } from './components/saas/TemplatePreviewCanvas';
-import { TemplatesPage } from './components/saas/TemplatesPage';
-import { ClipMode, StageCanvas } from './components/StageCanvas';
-import { AudioEngine, decodeAudioWaveform } from './engine/audio';
-import { transcodeInBrowser } from './engine/ffmpegWasm';
+import type { ClipMode } from './components/StageCanvas';
+import { AudioEngine, decodeAudioWaveform, generateDemoBeatWavFile } from './engine/audio';
 import { decodeAnimatedGif, DecodedGif, isGifAsset } from './engine/gifDecoder';
 import { renderFrame } from './engine/renderer';
+
+const CloudModal = lazy(() =>
+  import('./components/CloudModal').then((m) => ({ default: m.CloudModal }))
+);
+const InspectorPanel = lazy(() =>
+  import('./components/InspectorPanel').then((m) => ({ default: m.InspectorPanel }))
+);
+const LyricEditor = lazy(() =>
+  import('./components/LyricEditor').then((m) => ({ default: m.LyricEditor }))
+);
+const StageCanvas = lazy(() =>
+  import('./components/StageCanvas').then((m) => ({ default: m.StageCanvas }))
+);
+const LandingPage = lazy(() =>
+  import('./components/saas/LandingPage').then((m) => ({ default: m.LandingPage }))
+);
+const TemplatesPage = lazy(() =>
+  import('./components/saas/TemplatesPage').then((m) => ({ default: m.TemplatesPage }))
+);
+const DashboardPage = lazy(() =>
+  import('./components/saas/DashboardPage').then((m) => ({ default: m.DashboardPage }))
+);
+const LegalPage = lazy(() =>
+  import('./components/saas/LegalPage').then((m) => ({ default: m.LegalPage }))
+);
 import {
   guessTrackFromFilename,
   LrclibResult,
@@ -112,8 +130,19 @@ function resolveRouteFromPathname(pathname: string): SaasRoute {
   if (clean === '/templates') return '/templates';
   if (clean === '/dashboard') return '/dashboard';
   if (clean === '/editor') return '/editor';
+  if (clean === '/privacy') return '/privacy';
+  if (clean === '/terms') return '/terms';
   return '/';
 }
+
+const ROUTE_TITLES: Record<SaasRoute, string> = {
+  '/': 'KINETIC: Studio Video Lirik & Motion Coding Gratis',
+  '/templates': '27 Template Video Lirik & Coding | KINETIC',
+  '/dashboard': 'Dashboard Proyek | KINETIC',
+  '/editor': 'Studio Editor | KINETIC',
+  '/privacy': 'Kebijakan Privasi | KINETIC',
+  '/terms': 'Ketentuan Layanan | KINETIC',
+};
 
 const THEME_STORAGE_KEY = 'kinetic_saas_theme_v1';
 
@@ -183,6 +212,7 @@ export const App: React.FC = () => {
   // Supabase Auth & Cloud Project state
   const [user, setUser] = useState<User | null>(null);
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(null);
   const [cloudAudioPath, setCloudAudioPath] = useState<string | null>(null);
   const [cloudBusy, setCloudBusy] = useState(false);
@@ -240,6 +270,13 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
+  // Keep document.title synced with active SPA route
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = ROUTE_TITLES[route];
+    }
+  }, [route]);
+
   // Subscribe to Supabase Auth session state
   useEffect(() => {
     if (!supabase) return;
@@ -248,8 +285,12 @@ export const App: React.FC = () => {
     });
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       setUser(session?.user ?? null);
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+        setCloudModalOpen(true);
+      }
       if (!session?.user) {
         setActiveCloudProjectId(null);
         setCloudAudioPath(null);
@@ -509,6 +550,19 @@ export const App: React.FC = () => {
     // Decode waveform peaks asynchronously for the timeline
     const peaks = await decodeAudioWaveform(file, 180);
     setWaveformPeaks(peaks);
+  };
+
+  const handleLoadDemoAudio = async () => {
+    const demoFile = generateDemoBeatWavFile(16, 120);
+    await handleAudioUpload(demoFile);
+    setSettings((s) => ({
+      ...s,
+      title: s.title || 'NIGHT SHIFT',
+      artist: s.artist || 'KINETIC DEMO',
+      bpm: 120,
+    }));
+    setProjectStatus('Audio Demo 120 BPM dimuat!');
+    window.setTimeout(() => setProjectStatus(null), 2400);
   };
 
   const handleReplaceLayerAsset = useCallback((layerId: string, file: File) => {
@@ -1226,8 +1280,9 @@ export const App: React.FC = () => {
             }
           }
 
-          // 2. Serverless / Vercel path: 100% client-side FFmpeg.wasm in browser
+          // 2. Serverless / Vercel path: 100% client-side FFmpeg.wasm in browser (lazy-loaded on demand)
           try {
+            const { transcodeInBrowser } = await import('./engine/ffmpegWasm');
             const result = await transcodeInBrowser({
               videoBlob: recordedBlob,
               inputExt: actualExt,
@@ -1296,25 +1351,34 @@ export const App: React.FC = () => {
     }
   };
 
-  const cloudModalNode = (
-    <CloudModal
-      open={cloudModalOpen}
-      user={user}
-      activeProjectId={activeCloudProjectId}
-      currentTitle={settings.title}
-      hasAudio={Boolean(audioFileRef.current || cloudAudioPath)}
-      isBusy={cloudBusy}
-      busyMessage={cloudBusyMessage}
-      onClose={() => setCloudModalOpen(false)}
-      onSaveCurrent={handleSaveCloudProject}
-      onOpenProject={handleOpenCloudProject}
-      onSignOut={handleSignOut}
-    />
-  );
+  const routeFallback = <div className="saas-route-loading">Memuat KINETIC...</div>;
+
+  const cloudModalNode = cloudModalOpen ? (
+    <Suspense fallback={null}>
+      <CloudModal
+        open={cloudModalOpen}
+        user={user}
+        isPasswordRecovery={isPasswordRecovery}
+        activeProjectId={activeCloudProjectId}
+        currentTitle={settings.title}
+        hasAudio={Boolean(audioFileRef.current || cloudAudioPath)}
+        isBusy={cloudBusy}
+        busyMessage={cloudBusyMessage}
+        onClose={() => {
+          setCloudModalOpen(false);
+          setIsPasswordRecovery(false);
+        }}
+        onClearPasswordRecovery={() => setIsPasswordRecovery(false)}
+        onSaveCurrent={handleSaveCloudProject}
+        onOpenProject={handleOpenCloudProject}
+        onSignOut={handleSignOut}
+      />
+    </Suspense>
+  ) : null;
 
   if (route === '/') {
     return (
-      <>
+      <Suspense fallback={routeFallback}>
         <LandingPage
           theme={saasTheme}
           user={user}
@@ -1325,13 +1389,13 @@ export const App: React.FC = () => {
           onUseTemplate={handleUseTemplateFromSaas}
         />
         {cloudModalNode}
-      </>
+      </Suspense>
     );
   }
 
   if (route === '/templates') {
     return (
-      <>
+      <Suspense fallback={routeFallback}>
         <TemplatesPage
           theme={saasTheme}
           user={user}
@@ -1341,13 +1405,13 @@ export const App: React.FC = () => {
           onUseTemplate={handleUseTemplateFromSaas}
         />
         {cloudModalNode}
-      </>
+      </Suspense>
     );
   }
 
   if (route === '/dashboard') {
     return (
-      <>
+      <Suspense fallback={routeFallback}>
         <DashboardPage
           theme={saasTheme}
           user={user}
@@ -1363,7 +1427,23 @@ export const App: React.FC = () => {
           onSignOut={handleSignOut}
         />
         {cloudModalNode}
-      </>
+      </Suspense>
+    );
+  }
+
+  if (route === '/privacy' || route === '/terms') {
+    return (
+      <Suspense fallback={routeFallback}>
+        <LegalPage
+          mode={route === '/privacy' ? 'privacy' : 'terms'}
+          theme={saasTheme}
+          user={user}
+          onNavigate={(next) => navigate(next)}
+          onToggleTheme={handleToggleSaasTheme}
+          onOpenAuth={() => setCloudModalOpen(true)}
+        />
+        {cloudModalNode}
+      </Suspense>
     );
   }
 
@@ -1377,7 +1457,7 @@ export const App: React.FC = () => {
             onClick={() => navigate('/')}
             title="Kembali ke Beranda"
           >
-            <BrandLogo size={26} showWordmark={false} />
+            <BrandLogo size={28} showWordmark={false} boxed />
             <h1>
               <span className="brand-full">KINETIC // LIRIK STUDIO</span>
               <span className="brand-short">KINETIC</span>
@@ -1448,31 +1528,33 @@ export const App: React.FC = () => {
         </div>
       </header>
 
-      <div className={`studio-workspace tab-${mobileTab}`}>
-        <LyricEditor
-          lyrics={lyrics}
-          currentTime={currentTime}
-          activeIndex={activeIndex}
-          clipMode={clipMode}
-          clipStart={clipStart}
-          clipEnd={clipEnd}
-          isSyncMode={isSyncMode}
-          syncPointer={syncPointer}
-          audioName={audioName}
-          audioFile={audioFileState}
-          audioDuration={audioDuration}
-          coverName={coverName}
-          bgMediaName={layers.find((l) => l.type === 'background' && Boolean(l.assetSrc))?.assetName ?? null}
-          isSignedIn={Boolean(user)}
-          autoSuggestion={autoLyricSuggestion}
-          onDismissSuggestion={() => setAutoLyricSuggestion(null)}
-          onApplyMetadata={(title, artist) =>
-            setSettings((s) => ({ ...s, title, artist }))
-          }
-          onOpenLogin={() => setCloudModalOpen(true)}
-          onOpenTrimmer={handleOpenTrimmer}
-          onAudioUpload={handleAudioUpload}
-          onCoverUpload={handleCoverUpload}
+      <Suspense fallback={routeFallback}>
+        <div className={`studio-workspace tab-${mobileTab}`}>
+          <LyricEditor
+            lyrics={lyrics}
+            currentTime={currentTime}
+            activeIndex={activeIndex}
+            clipMode={clipMode}
+            clipStart={clipStart}
+            clipEnd={clipEnd}
+            isSyncMode={isSyncMode}
+            syncPointer={syncPointer}
+            audioName={audioName}
+            audioFile={audioFileState}
+            audioDuration={audioDuration}
+            coverName={coverName}
+            bgMediaName={layers.find((l) => l.type === 'background' && Boolean(l.assetSrc))?.assetName ?? null}
+            isSignedIn={Boolean(user)}
+            autoSuggestion={autoLyricSuggestion}
+            onDismissSuggestion={() => setAutoLyricSuggestion(null)}
+            onApplyMetadata={(title, artist) =>
+              setSettings((s) => ({ ...s, title, artist }))
+            }
+            onOpenLogin={() => setCloudModalOpen(true)}
+            onOpenTrimmer={handleOpenTrimmer}
+            onAudioUpload={handleAudioUpload}
+            onLoadDemoAudio={handleLoadDemoAudio}
+            onCoverUpload={handleCoverUpload}
           onBackgroundUpload={handleBackgroundUpload}
           onClearBackground={handleClearBackground}
           onUpdateLyrics={handleUpdateLyrics}
@@ -1557,7 +1639,8 @@ export const App: React.FC = () => {
           onClearLayerAsset={handleClearLayerAsset}
           onStartExport={handleStartExport}
         />
-      </div>
+        </div>
+      </Suspense>
 
       {/* Dedicated Mobile Bottom Navigation Bar (< 900px) */}
       <nav className="mobile-bottom-nav" aria-label="Navigasi Studio Mobile">

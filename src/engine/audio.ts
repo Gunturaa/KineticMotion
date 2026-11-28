@@ -119,6 +119,103 @@ export async function sliceAudioToWavFile(
   }
 }
 
+/**
+ * Generates a clean 16-second 120 BPM royalty-free synth/beat WAV clip in-memory
+ * so first-time users without an MP3 handy can test beat-sync and video export in 1 click.
+ */
+export function generateDemoBeatWavFile(durationSec = 16, bpm = 120): File {
+  const sampleRate = 22050;
+  const totalSamples = Math.floor(sampleRate * durationSec);
+  const samples = new Float32Array(totalSamples);
+  const beatDur = 60 / bpm;
+
+  // Warm minor-9th chord progression (Am9 -> Fmaj7 -> Dm9 -> Em7)
+  const chords = [
+    [220.0, 261.63, 329.63, 392.0],
+    [174.61, 220.0, 261.63, 329.63],
+    [146.83, 220.0, 261.63, 329.63],
+    [164.81, 246.94, 293.66, 392.0],
+  ];
+  const bassNotes = [55.0, 43.65, 36.71, 41.2];
+
+  let noiseSeed = 1337;
+  const nextNoise = () => {
+    noiseSeed = (noiseSeed * 16807) % 2147483647;
+    return noiseSeed / 1073741823.5 - 1;
+  };
+
+  for (let i = 0; i < totalSamples; i++) {
+    const t = i / sampleRate;
+    const beatPos = t / beatDur;
+    const beatIdx = Math.floor(beatPos);
+    const beatPhase = beatPos - beatIdx;
+    const barIdx = Math.floor(beatIdx / 4) % chords.length;
+    const step16 = Math.floor(beatPos * 4) % 16;
+    const stepPhase = beatPos * 4 - Math.floor(beatPos * 4);
+
+    // 1. Punchy 4-on-the-floor kick drum for crisp beat-reactive camera zoom
+    const kickEnv = Math.exp(-beatPhase * 15);
+    const kickFreq = 46 + 115 * Math.exp(-beatPhase * 32);
+    const kick = Math.sin(2 * Math.PI * kickFreq * (beatPhase * beatDur)) * kickEnv * 0.62;
+
+    // 2. Snare / clap on beats 2 & 4
+    let snare = 0;
+    if (beatIdx % 2 === 1) {
+      const snareEnv = Math.exp(-beatPhase * 20);
+      snare = (nextNoise() * 0.28 + Math.sin(2 * Math.PI * 190 * t) * 0.14) * snareEnv;
+    }
+
+    // 3. Soft 16th-note hi-hat groove
+    const hatAccent = step16 % 2 === 0 ? 0.09 : 0.04;
+    const hat = nextNoise() * Math.exp(-stepPhase * 36) * hatAccent;
+
+    // 4. Sidechained sub-bass + warm synth pad
+    const sidechain = Math.min(1, beatPhase * 3.8);
+    const bass = Math.sin(2 * Math.PI * bassNotes[barIdx] * t) * 0.22 * sidechain;
+
+    const chord = chords[barIdx];
+    let pad = 0;
+    for (let c = 0; c < chord.length; c++) {
+      pad += Math.sin(2 * Math.PI * chord[c] * t) * 0.055;
+    }
+    pad *= sidechain;
+
+    const edgeFade = Math.min(1, t * 4, Math.max(0, (durationSec - t) * 2.5));
+    const mix = (kick + snare + hat + bass + pad) * edgeFade;
+    samples[i] = Math.max(-0.96, Math.min(0.96, mix));
+  }
+
+  const dataByteLen = totalSamples * 2;
+  const wavBuf = new ArrayBuffer(44 + dataByteLen);
+  const view = new DataView(wavBuf);
+
+  const writeStr = (offset: number, s: string) => {
+    for (let i = 0; i < s.length; i++) view.setUint8(offset + i, s.charCodeAt(i));
+  };
+
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + dataByteLen, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, dataByteLen, true);
+
+  let pos = 44;
+  for (let i = 0; i < totalSamples; i++) {
+    view.setInt16(pos, Math.round(samples[i] * 32767), true);
+    pos += 2;
+  }
+
+  return new File([wavBuf], 'kinetic-demo-120bpm.wav', { type: 'audio/wav' });
+}
+
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private analyser: AnalyserNode | null = null;

@@ -17,25 +17,38 @@
   flex-shrink: 0;
 }
 
-.kinetic-logo-bg {
-  fill: #0c0c0e;
-}
-
-.kinetic-logo-frame {
-  stroke: #2a2a34;
+/* Light theme: clean unboxed Waveform K mark directly on warm paper (Concept 1 left) */
+.kinetic-logo-badge {
+  fill: transparent;
+  stroke: transparent;
 }
 
 .kinetic-logo-ink {
-  fill: #f4f2ec;
-}
-
-.kinetic-logo-bar-muted {
-  fill: #f4f2ec;
-  opacity: 0.62;
+  fill: #141311;
 }
 
 .kinetic-logo-accent {
-  fill: #ff3b1d;
+  fill: #d92e14;
+}
+
+/* Dark theme & Studio header: sleek rounded-square app icon badge (Concept 1 right) */
+.saas-page-shell[data-theme='dark'] .kinetic-logo-badge,
+.studio-shell .kinetic-logo-badge,
+.kinetic-brand-lockup.is-boxed .kinetic-logo-badge {
+  fill: #141418;
+  stroke: #2c2c36;
+}
+
+.saas-page-shell[data-theme='dark'] .kinetic-logo-ink,
+.studio-shell .kinetic-logo-ink,
+.kinetic-brand-lockup.is-boxed .kinetic-logo-ink {
+  fill: #f4f2ec;
+}
+
+.saas-page-shell[data-theme='dark'] .kinetic-logo-accent,
+.studio-shell .kinetic-logo-accent,
+.kinetic-brand-lockup.is-boxed .kinetic-logo-accent {
+  fill: #e0341a;
 }
 
 .kinetic-brand-text {
@@ -1299,6 +1312,49 @@
   line-height: 1.6;
   color: var(--s-ink-muted);
   max-width: 50ch;
+}
+
+/* LEGAL PAGES (/privacy & /terms) & ROUTE LOADING FALLBACK */
+.saas-legal-main {
+  max-width: 820px;
+  gap: 32px;
+  padding-top: 36px;
+}
+
+.saas-legal-article {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.saas-legal-article section {
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--s-divider);
+}
+
+.saas-legal-article h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--s-ink);
+}
+
+.saas-legal-article p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--s-ink-muted);
+}
+
+.saas-route-loading {
+  height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-root);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 13px;
 }
 
 /* ============================================================================

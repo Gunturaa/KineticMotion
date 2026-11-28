@@ -8,6 +8,9 @@ import {
 import { supabase } from './supabase';
 
 const MEDIA_BUCKET = 'project-media';
+export const MAX_CLOUD_PROJECTS_FREE = 10;
+export const MAX_CLOUD_AUDIO_MB = 20;
+export const MAX_CLOUD_MEDIA_MB = 25;
 
 export interface CloudProjectRecord {
   id: string;
@@ -74,6 +77,34 @@ export async function saveCloudProject(input: SaveCloudProjectInput): Promise<Cl
   const projectId = input.projectId ?? crypto.randomUUID();
   let audioPath = existingAudioPath;
   let audioName = existingAudioName;
+
+  // Enforce fair free-tier limits before uploading to Supabase Storage
+  if (!input.projectId) {
+    const { count, error: countErr } = await supabase
+      .from('projects')
+      .select('id', { count: 'exact', head: true })
+      .eq('user_id', userId);
+    if (!countErr && typeof count === 'number' && count >= MAX_CLOUD_PROJECTS_FREE) {
+      throw new Error(
+        `Batas gratis maksimal ${MAX_CLOUD_PROJECTS_FREE} proyek cloud tercapai. Hapus proyek lama di Dashboard atau perbarui proyek aktif.`
+      );
+    }
+  }
+
+  if (audioFile && audioFile.size > MAX_CLOUD_AUDIO_MB * 1024 * 1024) {
+    throw new Error(
+      `Ukuran file audio terlalu besar (${(audioFile.size / (1024 * 1024)).toFixed(1)} MB). Maksimal ${MAX_CLOUD_AUDIO_MB} MB untuk simpan ke cloud.`
+    );
+  }
+
+  for (const layer of layers) {
+    const localFile = mediaFilesByLayerId.get(layer.id);
+    if (localFile && localFile.size > MAX_CLOUD_MEDIA_MB * 1024 * 1024) {
+      throw new Error(
+        `File media "${layer.name}" terlalu besar (${(localFile.size / (1024 * 1024)).toFixed(1)} MB). Maksimal ${MAX_CLOUD_MEDIA_MB} MB per file.`
+      );
+    }
+  }
 
   // 1. Upload MP3/WAV audio if user attached/changed audio file
   if (audioFile) {

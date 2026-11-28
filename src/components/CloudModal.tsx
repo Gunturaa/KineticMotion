@@ -11,12 +11,14 @@ import { TrashIcon } from './Icons';
 interface CloudModalProps {
   open: boolean;
   user: User | null;
+  isPasswordRecovery?: boolean;
   activeProjectId: string | null;
   currentTitle: string;
   hasAudio: boolean;
   isBusy: boolean;
   busyMessage: string | null;
   onClose: () => void;
+  onClearPasswordRecovery?: () => void;
   onSaveCurrent: (saveAsNew: boolean) => Promise<void>;
   onOpenProject: (record: CloudProjectRecord) => Promise<void>;
   onSignOut: () => Promise<void>;
@@ -25,19 +27,22 @@ interface CloudModalProps {
 export const CloudModal: React.FC<CloudModalProps> = ({
   open,
   user,
+  isPasswordRecovery = false,
   activeProjectId,
   currentTitle,
   hasAudio,
   isBusy,
   busyMessage,
   onClose,
+  onClearPasswordRecovery,
   onSaveCurrent,
   onOpenProject,
   onSignOut,
 }) => {
-  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authMode, setAuthMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authInfo, setAuthInfo] = useState<string | null>(null);
   const [authLoading, setAuthLoading] = useState(false);
@@ -85,7 +90,15 @@ export const CloudModal: React.FC<CloudModalProps> = ({
     setAuthLoading(true);
 
     try {
-      if (authMode === 'login') {
+      if (authMode === 'forgot') {
+        const redirectTo =
+          typeof window !== 'undefined' ? `${window.location.origin}/dashboard` : undefined;
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+        if (error) throw error;
+        setAuthInfo(
+          'Link reset password sudah dikirim ke email kamu. Buka inbox lalu ikuti tautannya untuk membuat password baru.'
+        );
+      } else if (authMode === 'login') {
         const { error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
           password,
@@ -104,6 +117,25 @@ export const CloudModal: React.FC<CloudModalProps> = ({
       setPassword('');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Autentikasi gagal.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleUpdateRecoveredPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabase) return;
+    setAuthError(null);
+    setAuthInfo(null);
+    setAuthLoading(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) throw error;
+      setNewPassword('');
+      setAuthInfo('Password baru berhasil disimpan! Kamu sudah bisa melanjutkan.');
+      onClearPasswordRecovery?.();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Gagal memperbarui password.');
     } finally {
       setAuthLoading(false);
     }
@@ -141,7 +173,15 @@ export const CloudModal: React.FC<CloudModalProps> = ({
     >
       <div className="modal-card" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
-          <h2>{user ? 'Cloud Projects (Supabase)' : 'Login / Daftar Akun'}</h2>
+          <h2>
+            {isPasswordRecovery
+              ? 'Buat Password Baru'
+              : user
+                ? 'Cloud Projects (Supabase)'
+                : authMode === 'forgot'
+                  ? 'Reset Password'
+                  : 'Login / Daftar Akun'}
+          </h2>
           <button
             type="button"
             className="btn-ghost"
@@ -158,6 +198,41 @@ export const CloudModal: React.FC<CloudModalProps> = ({
             <p className="modal-muted">
               Variabel <code>VITE_SUPABASE_URL</code> dan <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> belum diatur.
             </p>
+          </div>
+        ) : isPasswordRecovery ? (
+          <div className="modal-body">
+            <form className="field-stack" onSubmit={handleUpdateRecoveredPassword}>
+              <div className="field-group">
+                <label htmlFor="auth-new-password" className="field-label">
+                  Password Baru
+                </label>
+                <input
+                  id="auth-new-password"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Minimal 6 karakter"
+                />
+              </div>
+
+              {authError && (
+                <p className="export-error" role="alert">
+                  {authError}
+                </p>
+              )}
+              {authInfo && (
+                <p className="modal-info" role="status">
+                  {authInfo}
+                </p>
+              )}
+
+              <button type="submit" className="btn-accent" disabled={authLoading}>
+                {authLoading ? 'Menyimpan...' : 'Simpan Password Baru'}
+              </button>
+            </form>
           </div>
         ) : !user ? (
           <div className="modal-body">
@@ -204,19 +279,21 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                 />
               </div>
 
-              <div className="field-group">
-                <label htmlFor="auth-password" className="field-label">Password</label>
-                <input
-                  id="auth-password"
-                  type="password"
-                  required
-                  minLength={6}
-                  autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimal 6 karakter"
-                />
-              </div>
+              {authMode !== 'forgot' && (
+                <div className="field-group">
+                  <label htmlFor="auth-password" className="field-label">Password</label>
+                  <input
+                    id="auth-password"
+                    type="password"
+                    required
+                    minLength={6}
+                    autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                  />
+                </div>
+              )}
 
               {authError && (
                 <p className="export-error" role="alert">
@@ -232,9 +309,23 @@ export const CloudModal: React.FC<CloudModalProps> = ({
               <button type="submit" className="btn-accent" disabled={authLoading}>
                 {authLoading
                   ? 'Memproses...'
-                  : authMode === 'login'
-                    ? 'Masuk ke Akun'
-                    : 'Buat Akun Baru'}
+                  : authMode === 'forgot'
+                    ? 'Kirim Link Reset Password'
+                    : authMode === 'login'
+                      ? 'Masuk ke Akun'
+                      : 'Buat Akun Baru'}
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  setAuthMode(authMode === 'forgot' ? 'login' : 'forgot');
+                  setAuthError(null);
+                  setAuthInfo(null);
+                }}
+              >
+                {authMode === 'forgot' ? 'Kembali ke Masuk' : 'Lupa password?'}
               </button>
             </form>
           </div>

@@ -5,16 +5,18 @@ interface BrandLogoProps {
   showWordmark?: boolean;
   subtitle?: string;
   compact?: boolean;
+  boxed?: boolean;
 }
 
 export const BrandLogo: React.FC<BrandLogoProps> = ({
-  size = 32,
+  size = 34,
   showWordmark = true,
   subtitle,
   compact = false,
+  boxed = false,
 }) => {
   return (
-    <span className={`kinetic-brand-lockup ${compact ? 'is-compact' : ''}`}>
+    <span className={`kinetic-brand-lockup ${compact ? 'is-compact' : ''} ${boxed ? 'is-boxed' : ''}`}>
       <svg
         width={size}
         height={size}
@@ -24,25 +26,24 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         aria-hidden="true"
         className="kinetic-brand-svg"
       >
-        <rect width="64" height="64" rx="12" className="kinetic-logo-bg" />
+        {/* Rounded-square badge (visible in dark theme and boxed/studio contexts) */}
         <rect
-          x="2"
-          y="2"
-          width="60"
-          height="60"
-          rx="10"
+          x="1"
+          y="1"
+          width="62"
+          height="62"
+          rx="14"
           strokeWidth="2"
-          className="kinetic-logo-frame"
+          className="kinetic-logo-badge"
         />
-        {/* Staggered audio waveform stem */}
-        <rect x="13" y="21" width="5" height="22" rx="1.5" className="kinetic-logo-bar-muted" />
-        <rect x="21" y="12" width="6" height="40" rx="1.5" className="kinetic-logo-ink" />
-        {/* Upper kinetic vermilion slash */}
-        <polygon points="30,31 46,12 54,12 37,33" className="kinetic-logo-accent" />
-        {/* Lower forward motion kick */}
-        <polygon points="30,34 38,34 54,52 45,52" className="kinetic-logo-ink" />
-        {/* Playhead micro cue */}
-        <rect x="30" y="28" width="5" height="3" className="kinetic-logo-accent" />
+        {/* 3 staggered vertical audio waveform bars forming the K stem */}
+        <rect x="10.25" y="23" width="4.5" height="18" className="kinetic-logo-ink" />
+        <rect x="17.25" y="12" width="4.5" height="40" className="kinetic-logo-ink" />
+        <rect x="24.25" y="18.5" width="4.5" height="27" className="kinetic-logo-ink" />
+        {/* Upper diagonal vermilion kinetic blade */}
+        <polygon points="31.25,24.5 43.75,12 53.75,12 31.25,34.5" className="kinetic-logo-accent" />
+        {/* Lower diagonal anchor leg */}
+        <polygon points="31.25,39 36,34.25 53.75,52 43.75,52" className="kinetic-logo-ink" />
       </svg>
 
       {showWordmark && (

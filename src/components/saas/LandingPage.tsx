@@ -450,6 +450,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <a href="/editor" onClick={(e) => handleLinkClick(e, '/editor')}>
               Studio
             </a>
+            <a href="/privacy" onClick={(e) => handleLinkClick(e, '/privacy')}>
+              Privasi
+            </a>
+            <a href="/terms" onClick={(e) => handleLinkClick(e, '/terms')}>
+              Ketentuan
+            </a>
           </nav>
           <span className="saas-mono-spec">
             Edisi Gratis Penuh · Tema {theme === 'dark' ? 'Gelap' : 'Terang'}
