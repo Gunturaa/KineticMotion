@@ -244,7 +244,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           )}
         </section>
 
-        {/* BAND 2: EDITORIAL WORKFLOW LEDGER (FULL-WIDTH HAIRLINE ROWS, RHYTHM 3) */}
+        {/* BAND 2: EDITORIAL WORKFLOW LEDGER (FULL-WIDTH HAIRLINE ROWS — RHYTHM 3) */}
         <section className="saas-ledger-section" aria-labelledby="ledger-heading">
           <div className="saas-ledger-intro">
             <h2 id="ledger-heading">
