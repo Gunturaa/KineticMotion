@@ -20,6 +20,21 @@ import {
   renderOpenMotionPreset,
 } from './openMotionRenderers';
 import {
+  getViralCodeBackground,
+  isViralCodePreset,
+  renderViralCodePreset,
+} from './viralCodeRenderers';
+
+export function hasCustomBackgroundMedia(layers: LayerItem[]): boolean {
+  const lyrIdx = layers.findIndex((l) => l.type === 'lyrics');
+  return layers.some((l, idx) => {
+    if (!l.visible || l.opacity <= 0) return false;
+    if (l.type === 'background' && Boolean(l.assetSrc)) return true;
+    if (l.type === 'video' && Boolean(l.assetSrc) && (lyrIdx === -1 || idx < lyrIdx)) return true;
+    return false;
+  });
+}
+import {
   applyPostProcessingFx,
   drawVideoLayer,
   drawVisualizerLayer,
@@ -1682,18 +1697,20 @@ function renderCodeRainLyrics(
 
   ctx.restore();
 
-  // Top & bottom dark macro vignette fade (matches MotionArray shot)
-  const topGrad = ctx.createLinearGradient(0, 0, 0, height * 0.28);
-  topGrad.addColorStop(0, 'rgba(4, 5, 8, 0.96)');
+  // Top & bottom dark macro vignette fade (softened when user sets custom video/GIF/photo background)
+  const hasBgMedia = hasCustomBackgroundMedia(input.layers);
+  const fadeAlpha = hasBgMedia ? 0.45 : 0.96;
+  const topGrad = ctx.createLinearGradient(0, 0, 0, height * 0.26);
+  topGrad.addColorStop(0, `rgba(4, 5, 8, ${fadeAlpha})`);
   topGrad.addColorStop(1, 'rgba(4, 5, 8, 0)');
   ctx.fillStyle = topGrad;
-  ctx.fillRect(0, 0, width, height * 0.28);
+  ctx.fillRect(0, 0, width, height * 0.26);
 
-  const botGrad = ctx.createLinearGradient(0, height * 0.72, 0, height);
+  const botGrad = ctx.createLinearGradient(0, height * 0.74, 0, height);
   botGrad.addColorStop(0, 'rgba(4, 5, 8, 0)');
-  botGrad.addColorStop(1, 'rgba(4, 5, 8, 0.96)');
+  botGrad.addColorStop(1, `rgba(4, 5, 8, ${fadeAlpha})`);
   ctx.fillStyle = botGrad;
-  ctx.fillRect(0, height * 0.72, width, height * 0.28);
+  ctx.fillRect(0, height * 0.74, width, height * 0.26);
 }
 
 interface CameraPose {
@@ -1743,23 +1760,26 @@ function renderSpotifyLyrics(
   const coverSrcW = coverGifFrame && coverGifFrame.width > 0 ? coverGifFrame.width : coverImg?.naturalWidth ?? 0;
   const coverSrcH = coverGifFrame && coverGifFrame.height > 0 ? coverGifFrame.height : coverImg?.naturalHeight ?? 0;
 
-  // Ambient blurred album backdrop
+  // Ambient blurred album backdrop (skipped when user supplies a custom background video/GIF/photo)
+  const hasBgMedia = hasCustomBackgroundMedia(layers);
   ctx.save();
-  ctx.fillStyle = '#121214';
-  ctx.fillRect(0, 0, width, height);
-  if (coverDrawable && coverSrcW > 0 && coverSrcH > 0) {
-    ctx.globalAlpha = 0.34;
-    ctx.filter = 'blur(64px)';
-    const bgScale = Math.max(width / coverSrcW, height / coverSrcH) * 1.25;
-    const bw = coverSrcW * bgScale;
-    const bh = coverSrcH * bgScale;
-    ctx.drawImage(coverDrawable, (width - bw) / 2, (height - bh) / 2, bw, bh);
-    ctx.filter = 'none';
+  if (!hasBgMedia) {
+    ctx.fillStyle = '#121214';
+    ctx.fillRect(0, 0, width, height);
+    if (coverDrawable && coverSrcW > 0 && coverSrcH > 0) {
+      ctx.globalAlpha = 0.34;
+      ctx.filter = 'blur(64px)';
+      const bgScale = Math.max(width / coverSrcW, height / coverSrcH) * 1.25;
+      const bw = coverSrcW * bgScale;
+      const bh = coverSrcH * bgScale;
+      ctx.drawImage(coverDrawable, (width - bw) / 2, (height - bh) / 2, bw, bh);
+      ctx.filter = 'none';
+    }
   }
   const grad = ctx.createLinearGradient(0, 0, 0, height);
-  grad.addColorStop(0, 'rgba(18, 18, 22, 0.42)');
-  grad.addColorStop(0.55, 'rgba(14, 14, 18, 0.78)');
-  grad.addColorStop(1, 'rgba(10, 10, 12, 0.96)');
+  grad.addColorStop(0, hasBgMedia ? 'rgba(12, 12, 16, 0.24)' : 'rgba(18, 18, 22, 0.42)');
+  grad.addColorStop(0.55, hasBgMedia ? 'rgba(10, 10, 14, 0.42)' : 'rgba(14, 14, 18, 0.78)');
+  grad.addColorStop(1, hasBgMedia ? 'rgba(8, 8, 12, 0.62)' : 'rgba(10, 10, 12, 0.96)');
   ctx.globalAlpha = 1;
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
@@ -2274,7 +2294,7 @@ function renderSwissKineticLyrics(
 }
 
 function drawBackgroundLayer(input: RenderFrameInput, layer: LayerItem, activeIdx: number, lineElapsed: number) {
-  const { ctx, width, height, settings, metrics } = input;
+  const { ctx, width, height, settings, metrics, imageCache, gifCache, videoCache } = input;
   const palette = PALETTES[settings.palette];
   const preset = activeIdx >= 0 ? (input.lyrics[activeIdx].presetOverride ?? settings.preset) : settings.preset;
 
@@ -2283,6 +2303,8 @@ function drawBackgroundLayer(input: RenderFrameInput, layer: LayerItem, activeId
     bg = palette.bgLight;
   } else if (preset === 'code-rain') {
     bg = '#050608';
+  } else if (isViralCodePreset(preset)) {
+    bg = getViralCodeBackground(preset);
   } else if (isExtendedCodingPreset(preset)) {
     bg = getExtendedCodingBackground(preset);
   } else if (isOpenMotionPreset(preset)) {
@@ -2304,6 +2326,77 @@ function drawBackgroundLayer(input: RenderFrameInput, layer: LayerItem, activeId
   ctx.globalAlpha = layer.opacity;
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
+
+  // Universal Custom Background Media (Video / Animated GIF / PNG / JPG) for ALL templates
+  if (layer.assetSrc) {
+    const isVid = layer.bgMediaType === 'video' || videoCache.has(layer.assetSrc);
+    let source: CanvasImageSource | null = null;
+    let srcW = 0;
+    let srcH = 0;
+
+    if (isVid) {
+      const vid = videoCache.get(layer.assetSrc);
+      if (vid) {
+        const targetRate = clamp(layer.playbackSpeed ?? 1, 0.25, 2.5);
+        if (Math.abs(vid.playbackRate - targetRate) > 0.02) {
+          vid.playbackRate = targetRate;
+        }
+        if (vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
+          source = vid;
+          srcW = vid.videoWidth;
+          srcH = vid.videoHeight;
+        }
+      }
+    } else {
+      const gif = gifCache?.get(layer.assetSrc);
+      const gifFrame = gif
+        ? getGifFrameAtTime(gif, Math.max(0, input.time - (layer.startTime ?? 0)), layer.playbackSpeed ?? 1)
+        : null;
+      if (gifFrame && gifFrame.width > 0 && gifFrame.height > 0) {
+        source = gifFrame;
+        srcW = gifFrame.width;
+        srcH = gifFrame.height;
+      } else {
+        const img = imageCache.get(layer.assetSrc);
+        if (img && img.complete && img.naturalWidth > 0) {
+          source = img;
+          srcW = img.naturalWidth;
+          srcH = img.naturalHeight;
+        }
+      }
+    }
+
+    if (source && srcW > 0 && srcH > 0) {
+      ctx.save();
+      const blurPx = layer.videoBlur ?? 0;
+      if (blurPx > 0) {
+        ctx.filter = `blur(${blurPx}px)`;
+      }
+      const beatBgZoom = layer.beatReact ? 1 + metrics.beatHit * 0.06 * settings.beatZoomStrength : 1;
+      drawCroppedMedia(
+        ctx,
+        source,
+        srcW,
+        srcH,
+        0,
+        0,
+        width,
+        height,
+        (layer.cropZoom ?? 1) * beatBgZoom,
+        layer.cropX ?? 0,
+        layer.cropY ?? 0,
+        false
+      );
+      ctx.filter = 'none';
+
+      const dim = clamp(layer.videoDim ?? 0.36, 0, 0.92);
+      if (dim > 0) {
+        ctx.fillStyle = `rgba(0, 0, 0, ${dim.toFixed(2)})`;
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.restore();
+    }
+  }
 
   // Subtle radial vignette pulse on beat for extra punch
   if (layer.beatReact && metrics.beatHit > 0.15 && preset !== 'polaroid-cinema') {
@@ -2503,7 +2596,9 @@ export function renderFrame(input: RenderFrameInput): void {
               renderCodeRainLyrics(input, layer, activeIdx, lineElapsed, lineDuration);
               break;
             default:
-              if (isExtendedCodingPreset(preset)) {
+              if (isViralCodePreset(preset)) {
+                renderViralCodePreset(preset, input, layer, activeIdx, lineElapsed, lineDuration);
+              } else if (isExtendedCodingPreset(preset)) {
                 renderExtendedCodingPreset(preset, input, layer, activeIdx, lineElapsed, lineDuration);
               } else if (isOpenMotionPreset(preset)) {
                 renderOpenMotionPreset(preset, input, layer, activeIdx, lineElapsed, lineDuration);

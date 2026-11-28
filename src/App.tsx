@@ -214,10 +214,12 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [layers, lyrics, settings]);
 
-  // Preload image, animated GIF & video layer sources into caches
+  // Preload image, animated GIF, video & custom background media sources into caches
   useEffect(() => {
     for (const layer of layers) {
-      if (layer.type === 'image' && layer.assetSrc) {
+      const isBgImg = layer.type === 'background' && layer.bgMediaType !== 'video';
+      const isBgVid = layer.type === 'background' && layer.bgMediaType === 'video';
+      if ((layer.type === 'image' || isBgImg) && layer.assetSrc) {
         if (!imageCacheRef.current.has(layer.assetSrc)) {
           const img = new Image();
           img.src = layer.assetSrc;
@@ -239,13 +241,14 @@ export const App: React.FC = () => {
             });
         }
       }
-      if (layer.type === 'video' && layer.assetSrc && !videoCacheRef.current.has(layer.assetSrc)) {
+      if ((layer.type === 'video' || isBgVid) && layer.assetSrc && !videoCacheRef.current.has(layer.assetSrc)) {
         const vid = document.createElement('video');
         vid.src = layer.assetSrc;
         vid.loop = true;
         vid.muted = true;
         vid.playsInline = true;
         vid.preload = 'auto';
+        if (playingRef.current) vid.play().catch(() => {});
         videoCacheRef.current.set(layer.assetSrc, vid);
       }
     }
@@ -449,6 +452,7 @@ export const App: React.FC = () => {
       vid.muted = true;
       vid.playsInline = true;
       vid.preload = 'auto';
+      if (playingRef.current) vid.play().catch(() => {});
       videoCacheRef.current.set(url, vid);
     } else {
       const img = new Image();
@@ -467,22 +471,67 @@ export const App: React.FC = () => {
     }
 
     setLayers((prev) =>
+      prev.map((l) => {
+        if (l.id !== layerId) return l;
+        if (l.type === 'background') {
+          return {
+            ...l,
+            visible: true,
+            bgMediaType: isVideo ? 'video' : 'image',
+            assetSrc: url,
+            assetName: file.name,
+            videoBlur: l.videoBlur ?? 0,
+            videoDim: l.videoDim ?? 0.36,
+          };
+        }
+        return {
+          ...l,
+          type: isVideo ? 'video' : 'image',
+          assetSrc: url,
+          assetName: file.name,
+          visible: true,
+          videoBlur: isVideo ? l.videoBlur ?? 2 : undefined,
+          videoDim: isVideo ? l.videoDim ?? 0.35 : undefined,
+        };
+      })
+    );
+    setSelectedLayerId(layerId);
+  }, []);
+
+  const handleClearLayerAsset = useCallback((layerId: string) => {
+    mediaFilesByLayerIdRef.current.delete(layerId);
+    setLayers((prev) =>
       prev.map((l) =>
         l.id === layerId
           ? {
               ...l,
-              type: isVideo ? 'video' : 'image',
-              assetSrc: url,
-              assetName: file.name,
-              visible: true,
-              videoBlur: isVideo ? l.videoBlur ?? 2 : undefined,
-              videoDim: isVideo ? l.videoDim ?? 0.35 : undefined,
+              bgMediaType: undefined,
+              assetSrc: undefined,
+              assetName: undefined,
             }
           : l
       )
     );
-    setSelectedLayerId(layerId);
   }, []);
+
+  const handleBackgroundUpload = useCallback(
+    (file: File) => {
+      const bgLayer = layers.find((l) => l.type === 'background');
+      if (bgLayer) {
+        handleReplaceLayerAsset(bgLayer.id, file);
+      } else {
+        handleAddMediaLayer(file, 0, 0);
+      }
+    },
+    [handleReplaceLayerAsset, layers]
+  );
+
+  const handleClearBackground = useCallback(() => {
+    const bgLayer = layers.find((l) => l.type === 'background');
+    if (bgLayer) {
+      handleClearLayerAsset(bgLayer.id);
+    }
+  }, [handleClearLayerAsset, layers]);
 
   const handleAddMediaLayer = useCallback((file: File, normX = 0, normY = 0) => {
     const isVideo = file.type.startsWith('video/');
@@ -598,7 +647,27 @@ export const App: React.FC = () => {
       motionBlur: tpl.motionBlur,
       longShadow: tpl.longShadow,
     }));
-    const cloned = cloneTemplateLayers(tpl.layers).filter((l) => l.type !== 'hud');
+    // Preserve any user-uploaded custom background (Video / GIF / PNG / JPG) across template switches
+    const prevBg = layers.find((l) => l.type === 'background' && Boolean(l.assetSrc));
+    const cloned = cloneTemplateLayers(tpl.layers)
+      .filter((l) => l.type !== 'hud')
+      .map((l) =>
+        l.type === 'background' && prevBg
+          ? {
+              ...l,
+              bgMediaType: prevBg.bgMediaType,
+              assetSrc: prevBg.assetSrc,
+              assetName: prevBg.assetName,
+              videoBlur: prevBg.videoBlur,
+              videoDim: prevBg.videoDim,
+              cropZoom: prevBg.cropZoom,
+              cropX: prevBg.cropX,
+              cropY: prevBg.cropY,
+              playbackSpeed: prevBg.playbackSpeed,
+              beatReact: prevBg.beatReact,
+            }
+          : l
+      );
     setLayers(cloned);
     setSelectedLayerId(cloned.find((l) => l.type === 'image')?.id ?? cloned[0]?.id ?? null);
   };
@@ -669,7 +738,7 @@ export const App: React.FC = () => {
         audioRef.current.currentTime = clamped;
       }
       for (const layer of layers) {
-        if (layer.type === 'video' && layer.assetSrc) {
+        if ((layer.type === 'video' || (layer.type === 'background' && layer.bgMediaType === 'video')) && layer.assetSrc) {
           const vid = videoCacheRef.current.get(layer.assetSrc);
           if (vid && Number.isFinite(vid.duration) && vid.duration > 0) {
             const localT = Math.max(0, clamped - (layer.startTime ?? 0)) * (layer.playbackSpeed ?? 1);
@@ -1209,6 +1278,7 @@ export const App: React.FC = () => {
           audioFile={audioFileState}
           audioDuration={audioDuration}
           coverName={coverName}
+          bgMediaName={layers.find((l) => l.type === 'background' && Boolean(l.assetSrc))?.assetName ?? null}
           isSignedIn={Boolean(user)}
           autoSuggestion={autoLyricSuggestion}
           onDismissSuggestion={() => setAutoLyricSuggestion(null)}
@@ -1219,6 +1289,8 @@ export const App: React.FC = () => {
           onOpenTrimmer={handleOpenTrimmer}
           onAudioUpload={handleAudioUpload}
           onCoverUpload={handleCoverUpload}
+          onBackgroundUpload={handleBackgroundUpload}
+          onClearBackground={handleClearBackground}
           onUpdateLyrics={handleUpdateLyrics}
           onSeek={handleSeek}
           onFitClipToLyrics={() => handleFitClipToLyrics(lyrics)}
@@ -1298,6 +1370,7 @@ export const App: React.FC = () => {
           onAddMediaLayer={(file) => handleAddMediaLayer(file, 0, 0)}
           onAddVisualizerLayer={handleAddVisualizerLayer}
           onReplaceLayerAsset={handleReplaceLayerAsset}
+          onClearLayerAsset={handleClearLayerAsset}
           onStartExport={handleStartExport}
         />
       </div>

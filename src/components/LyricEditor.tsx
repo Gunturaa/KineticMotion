@@ -30,6 +30,7 @@ interface LyricEditorProps {
   audioFile: File | null;
   audioDuration: number | null;
   coverName: string | null;
+  bgMediaName: string | null;
   isSignedIn: boolean;
   autoSuggestion: LrclibResult | null;
   onDismissSuggestion: () => void;
@@ -38,6 +39,8 @@ interface LyricEditorProps {
   onOpenTrimmer: () => void;
   onAudioUpload: (file: File) => void;
   onCoverUpload: (file: File) => void;
+  onBackgroundUpload: (file: File) => void;
+  onClearBackground: () => void;
   onUpdateLyrics: (lines: LyricLine[], autoFitClip?: boolean) => void;
   onSeek: (time: number) => void;
   onFitClipToLyrics: () => void;
@@ -59,6 +62,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   audioFile,
   audioDuration,
   coverName,
+  bgMediaName,
   isSignedIn,
   autoSuggestion,
   onDismissSuggestion,
@@ -67,6 +71,8 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   onOpenTrimmer,
   onAudioUpload,
   onCoverUpload,
+  onBackgroundUpload,
+  onClearBackground,
   onUpdateLyrics,
   onSeek,
   onFitClipToLyrics,
@@ -98,6 +104,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 
   const audioInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
+  const bgInputRef = useRef<HTMLInputElement>(null);
   const lrcInputRef = useRef<HTMLInputElement>(null);
 
   const firstTime = lyrics.length > 0 ? lyrics[0].time : 0;
@@ -371,6 +378,38 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
             <UploadIcon size={15} />
             <span>{coverName ? coverName : 'Upload Cover Art (Opsional)'}</span>
           </button>
+
+          <input
+            ref={bgInputRef}
+            type="file"
+            accept="image/*,video/*"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) onBackgroundUpload(file);
+              e.target.value = '';
+            }}
+          />
+          <div className="bg-upload-row">
+            <button
+              type="button"
+              className="btn-surface"
+              onClick={() => bgInputRef.current?.click()}
+            >
+              <UploadIcon size={15} />
+              <span>{bgMediaName ? `BG: ${bgMediaName}` : 'Ganti Background (Video/GIF/Foto)'}</span>
+            </button>
+            {bgMediaName && (
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={onClearBackground}
+                title="Hapus media background dan kembali ke warna template"
+              >
+                Reset
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Auto-detected LRCLIB match banner */}
@@ -831,6 +870,9 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                       }
                     >
                       <option value="">Global</option>
+                      <option value="codin-red-macro">Red Cursor Macro (Ref)</option>
+                      <option value="malfurra-autocomplete">Autocomplete VS (Ref)</option>
+                      <option value="codin-sketch-code">Fairy.js Sketch (Ref)</option>
                       <option value="code-rain">Code Rain</option>
                       <option value="macos-vscode">macOS VS Code</option>
                       <option value="macos-terminal">macOS Terminal</option>

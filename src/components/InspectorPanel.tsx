@@ -60,10 +60,14 @@ interface InspectorPanelProps {
   onAddMediaLayer: (file: File) => void;
   onAddVisualizerLayer: () => void;
   onReplaceLayerAsset: (id: string, file: File) => void;
+  onClearLayerAsset: (id: string) => void;
   onStartExport: () => void;
 }
 
 const PRESETS: { id: StylePresetId; name: string }[] = [
+  { id: 'codin-red-macro', name: 'Red Cursor Macro Code (Ref)' },
+  { id: 'malfurra-autocomplete', name: 'Autocomplete Reflection (Ref)' },
+  { id: 'codin-sketch-code', name: 'Fairy.js Vector Sketch (Ref)' },
   { id: 'code-rain', name: 'Code Rain IDE' },
   { id: 'macos-vscode', name: 'macOS VS Code' },
   { id: 'macos-terminal', name: 'macOS Terminal Zsh' },
@@ -145,6 +149,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onAddMediaLayer,
   onAddVisualizerLayer,
   onReplaceLayerAsset,
+  onClearLayerAsset,
   onStartExport,
 }) => {
   const [activeTab, setActiveTab] = useState<InspectorTab>('templates');
@@ -234,7 +239,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 className={templateFilter === 'coding' ? 'is-active' : ''}
                 onClick={() => setTemplateFilter('coding')}
               >
-                Coding (10)
+                Coding ({MOTION_TEMPLATES.filter((t) => t.category === 'coding').length})
               </button>
               <button
                 type="button"
@@ -365,6 +370,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   const isSelected = layer.id === selectedLayerId;
                   const isDropTarget = dragLayerId === layer.id;
                   const isMedia = layer.type === 'image' || layer.type === 'video';
+                  const isBg = layer.type === 'background';
+                  const supportsAsset = isMedia || isBg;
                   const isDeletable = isMedia || layer.type === 'visualizer';
 
                   return (
@@ -373,14 +380,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       role="listitem"
                       className={`layer-card ${isSelected ? 'is-selected' : ''} ${isDropTarget ? 'is-drop-target' : ''}`}
                       onDragOver={(e) => {
-                        if (isMedia && e.dataTransfer.types.includes('Files')) {
+                        if (supportsAsset && e.dataTransfer.types.includes('Files')) {
                           e.preventDefault();
                           setDragLayerId(layer.id);
                         }
                       }}
                       onDragLeave={() => setDragLayerId(null)}
                       onDrop={(e) => {
-                        if (!isMedia) return;
+                        if (!supportsAsset) return;
                         e.preventDefault();
                         setDragLayerId(null);
                         const file = e.dataTransfer.files?.[0];
@@ -404,10 +411,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           className="layer-select-btn"
                           onClick={() => onSelectLayer(layer.id)}
                         >
-                          {layer.type === 'image' && layer.assetSrc && (
+                          {((layer.type === 'image' || (isBg && layer.bgMediaType !== 'video')) && layer.assetSrc) && (
                             <img src={layer.assetSrc} alt="" className="layer-thumb" />
                           )}
-                          {layer.type === 'video' && (
+                          {(layer.type === 'video' || (isBg && layer.bgMediaType === 'video')) && (
                             <span className="layer-badge-mini">MP4</span>
                           )}
                           {layer.type === 'visualizer' && (
@@ -416,15 +423,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           <span className="layer-meta">
                             <span className="layer-name">{layer.name}</span>
                             <span className="layer-type">
-                              {isMedia
-                                ? `${isGifAsset(layer.assetName || layer.assetSrc) ? 'GIF · ' : ''}${
-                                    layer.startTime !== undefined || layer.endTime !== undefined
-                                      ? `${formatTime(layer.startTime ?? clipStart)}-${formatTime(layer.endTime ?? clipEnd)}`
-                                      : layer.assetName || `${layer.type.toUpperCase()} Asset`
-                                  }`
-                                : layer.type === 'visualizer'
-                                  ? (layer.visualizerStyle ?? 'bars').toUpperCase()
-                                  : layer.type.toUpperCase()}
+                              {isBg
+                                ? layer.assetSrc
+                                  ? `BG ${layer.bgMediaType === 'video' ? 'VIDEO' : isGifAsset(layer.assetName || layer.assetSrc) ? 'GIF' : 'FOTO'} · ${layer.assetName || 'Custom'}`
+                                  : 'BACKGROUND SOLID'
+                                : isMedia
+                                  ? `${isGifAsset(layer.assetName || layer.assetSrc) ? 'GIF · ' : ''}${
+                                      layer.startTime !== undefined || layer.endTime !== undefined
+                                        ? `${formatTime(layer.startTime ?? clipStart)}-${formatTime(layer.endTime ?? clipEnd)}`
+                                        : layer.assetName || `${layer.type.toUpperCase()} Asset`
+                                    }`
+                                  : layer.type === 'visualizer'
+                                    ? (layer.visualizerStyle ?? 'bars').toUpperCase()
+                                    : layer.type.toUpperCase()}
                             </span>
                           </span>
                         </button>
@@ -461,7 +472,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         </div>
                       </div>
 
-                      {isMedia && (
+                      {supportsAsset && (
                         <div className="layer-asset-bar">
                           <button
                             type="button"
@@ -469,8 +480,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             onClick={() => triggerReplaceAsset(layer.id)}
                           >
                             <UploadIcon size={12} />
-                            <span>Ganti Asset / Drop File</span>
+                            <span>
+                              {isBg
+                                ? layer.assetSrc
+                                  ? 'Ganti BG (Video / GIF / Foto)'
+                                  : 'Pasang BG Video / GIF / Foto'
+                                : 'Ganti Asset / Drop File'}
+                            </span>
                           </button>
+                          {isBg && layer.assetSrc && (
+                            <button
+                              type="button"
+                              className="btn-tool-chip"
+                              onClick={() => onClearLayerAsset(layer.id)}
+                            >
+                              Hapus BG
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -486,6 +512,144 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
 
                 <div className="slider-stack">
+                  {selectedLayer.type === 'background' && (
+                    <div className="layer-subcard">
+                      <div className="layer-subcard-head">
+                        <span>Media Background (Semua Template)</span>
+                        {selectedLayer.assetSrc && (
+                          <button
+                            type="button"
+                            className="btn-tool-chip"
+                            onClick={() => onClearLayerAsset(selectedLayer.id)}
+                          >
+                            Pakai Warna Solid
+                          </button>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        className="btn-surface"
+                        onClick={() => triggerReplaceAsset(selectedLayer.id)}
+                      >
+                        <UploadIcon size={14} />
+                        <span>
+                          {selectedLayer.assetName
+                            ? selectedLayer.assetName
+                            : 'Pilih Video / GIF / PNG / JPG'}
+                        </span>
+                      </button>
+
+                      {selectedLayer.assetSrc && (
+                        <>
+                          <label className="slider-row">
+                            <span>Blur Background ({selectedLayer.videoBlur ?? 0}px)</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={16}
+                              step={1}
+                              value={selectedLayer.videoBlur ?? 0}
+                              onChange={(e) =>
+                                onUpdateLayer(selectedLayer.id, {
+                                  videoBlur: parseInt(e.target.value, 10),
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="slider-row">
+                            <span>Gelapkan Background ({Math.round((selectedLayer.videoDim ?? 0.36) * 100)}%)</span>
+                            <input
+                              type="range"
+                              min={0}
+                              max={0.9}
+                              step={0.05}
+                              value={selectedLayer.videoDim ?? 0.36}
+                              onChange={(e) =>
+                                onUpdateLayer(selectedLayer.id, {
+                                  videoDim: parseFloat(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="slider-row">
+                            <span>Zoom Isi BG ({Math.round((selectedLayer.cropZoom ?? 1) * 100)}%)</span>
+                            <input
+                              type="range"
+                              min={1}
+                              max={3}
+                              step={0.05}
+                              value={selectedLayer.cropZoom ?? 1}
+                              onChange={(e) =>
+                                onUpdateLayer(selectedLayer.id, {
+                                  cropZoom: parseFloat(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="slider-row">
+                            <span>Geser Crop X ({Math.round((selectedLayer.cropX ?? 0) * 100)}%)</span>
+                            <input
+                              type="range"
+                              min={-1}
+                              max={1}
+                              step={0.02}
+                              value={selectedLayer.cropX ?? 0}
+                              onChange={(e) =>
+                                onUpdateLayer(selectedLayer.id, {
+                                  cropX: parseFloat(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                          <label className="slider-row">
+                            <span>Geser Crop Y ({Math.round((selectedLayer.cropY ?? 0) * 100)}%)</span>
+                            <input
+                              type="range"
+                              min={-1}
+                              max={1}
+                              step={0.02}
+                              value={selectedLayer.cropY ?? 0}
+                              onChange={(e) =>
+                                onUpdateLayer(selectedLayer.id, {
+                                  cropY: parseFloat(e.target.value),
+                                })
+                              }
+                            />
+                          </label>
+                          {(selectedLayer.bgMediaType === 'video' ||
+                            isGifAsset(selectedLayer.assetName || selectedLayer.assetSrc)) && (
+                            <label className="slider-row">
+                              <span>Kecepatan BG ({(selectedLayer.playbackSpeed ?? 1).toFixed(2)}x)</span>
+                              <input
+                                type="range"
+                                min={0.25}
+                                max={2.5}
+                                step={0.05}
+                                value={selectedLayer.playbackSpeed ?? 1}
+                                onChange={(e) =>
+                                  onUpdateLayer(selectedLayer.id, {
+                                    playbackSpeed: parseFloat(e.target.value),
+                                  })
+                                }
+                              />
+                            </label>
+                          )}
+                          <label className="toggle-row">
+                            <input
+                              type="checkbox"
+                              checked={selectedLayer.beatReact}
+                              onChange={(e) =>
+                                onUpdateLayer(selectedLayer.id, { beatReact: e.target.checked })
+                              }
+                            />
+                            <span>Zoom BG Ikuti Beat</span>
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {(selectedLayer.type === 'image' || selectedLayer.type === 'video') && (
                     <>
                       <div className="field-group">

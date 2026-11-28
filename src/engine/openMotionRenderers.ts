@@ -1,6 +1,6 @@
 import { LayerItem, PALETTES, StylePresetId } from '../types';
 import { parseEmphasisWords, stripEmphasisMarkers } from './fx';
-import { computeWordTrackState, RenderFrameInput } from './renderer';
+import { computeWordTrackState, hasCustomBackgroundMedia, RenderFrameInput } from './renderer';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -402,8 +402,12 @@ function renderShutterBands(
     ctx.rect(0, ry, width, bandH + 1);
     ctx.clip();
 
+    const hasBgMedia = hasCustomBackgroundMedia(input.layers);
+    ctx.save();
+    ctx.globalAlpha = (hasBgMedia ? 0.48 : 1) * layer.opacity;
     ctx.fillStyle = rowBg;
     ctx.fillRect(0, ry, width, bandH + 1);
+    ctx.restore();
 
     const fontSize = Math.round(
       Math.min(width * 0.14, bandH * 0.44) * settings.fontSizeScale
@@ -666,7 +670,8 @@ function renderOneBitDither(
   const pulse = metrics.beatHit * 0.15 * settings.beatZoomStrength;
 
   ctx.save();
-  ctx.globalAlpha = layer.opacity;
+  const hasBgMedia = hasCustomBackgroundMedia(input.layers);
+  ctx.globalAlpha = (hasBgMedia ? 0.24 : 1) * layer.opacity;
   ctx.fillStyle = dotInk;
 
   const cols = Math.ceil(width / cell);
@@ -841,9 +846,11 @@ function renderAuroraGradient(
   }
   ctx.globalCompositeOperation = 'source-over';
 
-  // Subtle dark scrim so white headline contrast always holds over bright aurora positions
-  ctx.fillStyle = 'rgba(11, 6, 16, 0.28)';
-  ctx.fillRect(0, 0, width, height);
+  // Subtle dark scrim so white headline contrast holds over bright aurora positions (skipped over custom BG)
+  if (!hasCustomBackgroundMedia(input.layers)) {
+    ctx.fillStyle = 'rgba(11, 6, 16, 0.28)';
+    ctx.fillRect(0, 0, width, height);
+  }
 
   const words = parseEmphasisWords(line.text);
   const wt = computeWordTrackState(

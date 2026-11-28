@@ -22,7 +22,10 @@ export type StylePresetId =
   | 'shutter-bands'
   | 'corner-frames'
   | 'one-bit-dither'
-  | 'aurora-gradient';
+  | 'aurora-gradient'
+  | 'codin-red-macro'
+  | 'malfurra-autocomplete'
+  | 'codin-sketch-code';
 
 export type TemplateCategory = 'coding' | 'kinetic';
 
@@ -96,6 +99,7 @@ export interface LayerItem {
   // Visualizer options
   visualizerStyle?: VisualizerStyle;
   // Shared media asset source
+  bgMediaType?: 'image' | 'video'; // when type === 'background' has custom media
   assetSrc?: string; // data URL or object URL
   assetName?: string;
   seed?: number;

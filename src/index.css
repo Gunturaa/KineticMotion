@@ -812,6 +812,17 @@ input:disabled {
   gap: 8px;
 }
 
+.bg-upload-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.bg-upload-row .btn-surface {
+  flex: 1;
+  min-width: 0;
+}
+
 .auto-match-banner {
   margin-top: 10px;
   padding: 10px;
@@ -2077,13 +2088,17 @@ input:disabled {
 }
 
 .layer-asset-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   border-top: 1px solid var(--border-subtle);
   padding: 4px 8px;
   background: var(--bg-panel);
 }
 
 .btn-replace-asset {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   min-height: 28px;
   display: inline-flex;
   align-items: center;

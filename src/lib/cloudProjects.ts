@@ -99,15 +99,16 @@ export async function saveCloudProject(input: SaveCloudProjectInput): Promise<Cl
     const cloudLayer: CloudLayerItem = { ...(layer as CloudLayerItem) };
     const localFile = mediaFilesByLayerId.get(layer.id);
 
-    if (localFile && (layer.type === 'image' || layer.type === 'video')) {
+    if (localFile && (layer.type === 'image' || layer.type === 'video' || layer.type === 'background')) {
       onProgress?.(`Mengunggah asset "${layer.name}"...`);
-      const ext = getFileExt(localFile.name, layer.type === 'video' ? 'mp4' : 'png');
+      const isVid = layer.type === 'video' || layer.bgMediaType === 'video' || localFile.type.startsWith('video/');
+      const ext = getFileExt(localFile.name, isVid ? 'mp4' : 'png');
       const path = `${userId}/${projectId}/layer_${layer.id}.${ext}`;
       const { error: mediaErr } = await supabase.storage
         .from(MEDIA_BUCKET)
         .upload(path, localFile, {
           upsert: true,
-          contentType: localFile.type || (layer.type === 'video' ? 'video/mp4' : 'image/png'),
+          contentType: localFile.type || (isVid ? 'video/mp4' : 'image/png'),
         });
       if (mediaErr) {
         throw new Error(`Gagal upload media ${layer.name}: ${mediaErr.message}`);
@@ -176,7 +177,7 @@ export async function loadCloudProject(
   const hydratedLayers: CloudLayerItem[] = [];
   for (const rawLayer of record.layers ?? []) {
     const layer: CloudLayerItem = { ...rawLayer };
-    if (layer.storagePath && (layer.type === 'image' || layer.type === 'video')) {
+    if (layer.storagePath && (layer.type === 'image' || layer.type === 'video' || layer.type === 'background')) {
       onProgress?.(`Memuat media "${layer.name}"...`);
       const { data: signed, error } = await supabase.storage
         .from(MEDIA_BUCKET)
