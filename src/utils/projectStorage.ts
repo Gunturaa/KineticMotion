@@ -56,6 +56,7 @@ export function loadProjectFromLocalStorage(): SavedProjectPayload | null {
       settings: {
         ...parsed.settings,
         cameraMode: parsed.settings.cameraMode ?? 'line',
+        typingMode: parsed.settings.typingMode ?? 'flow',
         fx: { ...DEFAULT_POST_FX, ...(parsed.settings.fx ?? {}) },
         exportConfig: { ...DEFAULT_EXPORT_CONFIG, ...(parsed.settings.exportConfig ?? {}) },
       },

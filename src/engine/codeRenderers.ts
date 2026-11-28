@@ -1,4 +1,4 @@
-import { LayerItem, LyricLine, PALETTES, StylePresetId } from '../types';
+import { LayerItem, LyricLine, PALETTES, StylePresetId, TypingAnimationMode } from '../types';
 import {
   computeWordTrackState,
   computeWordTypedCharCount,
@@ -10,14 +10,32 @@ function getMusicWordTyping(
   line: LyricLine,
   lineElapsed: number,
   lineDuration: number,
-  musicEnergy: number
-): { cleanText: string; words: string[]; wt: WordTrackState; typedChars: number; isTypingActive: boolean } {
+  musicEnergy: number,
+  typingMode: TypingAnimationMode = 'flow'
+): {
+  cleanText: string;
+  words: string[];
+  wt: WordTrackState;
+  typedChars: number;
+  isTypingActive: boolean;
+  isWordTyping: boolean;
+} {
   const cleanText = line.text.replace(/\*/g, '').trim();
   const words = cleanText.split(/\s+/).filter(Boolean);
   const wt = computeWordTrackState(words, lineElapsed, lineDuration, line.words, line.time);
-  const typedChars = computeWordTypedCharCount(cleanText, wt, musicEnergy);
-  const isTypingActive = wt.wordElapsed < wt.wordDuration * 0.78;
-  return { cleanText, words, wt, typedChars, isTypingActive };
+  const isWordTyping = typingMode === 'word';
+
+  if (isWordTyping) {
+    const typedChars = computeWordTypedCharCount(cleanText, wt, musicEnergy);
+    const isTypingActive = wt.wordElapsed < wt.wordDuration * 0.78;
+    return { cleanText, words, wt, typedChars, isTypingActive, isWordTyping };
+  }
+
+  // Classic smooth continuous typing flow across the sentence
+  const flowDur = Math.min(Math.max(0.42, lineDuration * 0.58), 1.4);
+  const typedChars = Math.max(1, Math.floor(clamp(lineElapsed / flowDur, 0, 1) * cleanText.length));
+  const isTypingActive = lineElapsed < flowDur;
+  return { cleanText, words, wt, typedChars, isTypingActive, isWordTyping };
 }
 
 interface CodeToken {
@@ -315,7 +333,8 @@ function renderMacOsVsCode(
     line,
     lineElapsed,
     lineDuration,
-    input.metrics.energy
+    input.metrics.energy,
+    settings.typingMode
   );
   const wrappedActive = wrapTextLines(ctx, cleanText, codeW - fontSize * 4.5);
 
@@ -485,14 +504,17 @@ function renderMacOsTerminal(
   curY += lineH * 1.1;
 
   const line = lyrics[activeIdx];
-  const { cleanText, wt, typedChars, isTypingActive } = getMusicWordTyping(
+  const { cleanText, wt, typedChars, isTypingActive, isWordTyping } = getMusicWordTyping(
     line,
     lineElapsed,
     lineDuration,
-    input.metrics.energy
+    input.metrics.energy,
+    settings.typingMode
   );
   const wrapped = wrapTextLines(ctx, `"${cleanText}"`, maxW - 12);
-  const isDone = typedChars >= cleanText.length && wt.wordElapsed >= wt.wordDuration * 0.72;
+  const isDone = isWordTyping
+    ? typedChars >= cleanText.length && wt.wordElapsed >= wt.wordDuration * 0.72
+    : typedChars >= cleanText.length;
   let remaining = isDone ? cleanText.length + 2 : typedChars + 1;
 
   wrapped.forEach((rowStr, idx) => {
@@ -574,13 +596,14 @@ function renderMacOsSpotlight(
   ctx.lineTo(iconX + iconR * 1.4, iconY + iconR * 1.3);
   ctx.stroke();
 
-  // Typed lyric inside Spotlight bar (word-by-word synced to music)
+  // Typed lyric inside Spotlight bar
   const line = lyrics[activeIdx];
-  const { cleanText, typedChars } = getMusicWordTyping(
+  const { cleanText, typedChars, isWordTyping } = getMusicWordTyping(
     line,
     lineElapsed,
     lineDuration,
-    input.metrics.energy
+    input.metrics.energy,
+    settings.typingMode
   );
   const searchFont = Math.round(barH * 0.36 * settings.fontSizeScale);
   ctx.font = `600 ${searchFont}px "Plus Jakarta Sans", sans-serif`;
@@ -628,7 +651,7 @@ function renderMacOsSpotlight(
 
   const bodyFont = Math.round(searchFont * 1.08);
   ctx.font = `800 ${bodyFont}px "Plus Jakarta Sans", sans-serif`;
-  const rows = wrapTextLines(ctx, cleanText.slice(0, typedChars), boxW - 56);
+  const rows = wrapTextLines(ctx, isWordTyping ? cleanText.slice(0, typedChars) : cleanText, boxW - 56);
   ctx.fillStyle = '#FAFAFA';
   rows.slice(0, 3).forEach((r, idx) => {
     ctx.fillText(r, bx + 28, cy + 92 + idx * (bodyFont * 1.35));
@@ -665,14 +688,21 @@ function renderMacOsFinder(
     headerH: Math.round(Math.min(width, height) * 0.05),
   });
 
-  // Folder icons representing words of the lyric line, popping in synced to word timing
+  // Folder icons representing words of the lyric line
   const line = lyrics[activeIdx];
-  const { words, wt } = getMusicWordTyping(line, lineElapsed, lineDuration, input.metrics.energy);
+  const { words, wt, isWordTyping } = getMusicWordTyping(
+    line,
+    lineElapsed,
+    lineDuration,
+    input.metrics.energy,
+    settings.typingMode
+  );
   const cols = isPortrait ? 2 : 3;
   const showWords = words.slice(0, 6);
   const cellW = (winW - 60) / cols;
   const rowsCount = Math.ceil(showWords.length / cols);
   const cellH = (winH - headerH - 56) / Math.max(1, rowsCount);
+  const flowStagger = Math.min(0.12, (lineDuration * 0.55) / Math.max(1, showWords.length));
 
   showWords.forEach((word, idx) => {
     const col = idx % cols;
@@ -680,7 +710,7 @@ function renderMacOsFinder(
     const fx = wx + 30 + col * cellW + cellW / 2;
     const fy = wy + headerH + 28 + row * cellH + cellH / 2;
 
-    const wStart = wt.wordStarts[idx] ?? 0;
+    const wStart = isWordTyping ? wt.wordStarts[idx] ?? 0 : idx * flowStagger;
     const prog = clamp((lineElapsed - wStart) / 0.16, 0, 1);
     const pop = prog <= 0 ? 0 : easeOutBack(prog);
     if (pop <= 0) return;
@@ -693,7 +723,9 @@ function renderMacOsFinder(
     ctx.scale(pop, pop);
 
     // Highlight pill behind the currently active word folder
-    const isLatest = idx === Math.min(wt.activeWordIdx, showWords.length - 1);
+    const isLatest = isWordTyping
+      ? idx === Math.min(wt.activeWordIdx, showWords.length - 1)
+      : idx === showWords.length - 1 || lineElapsed < (idx + 1) * flowStagger + 0.18;
     if (isLatest) {
       drawRoundedRect(ctx, -folderW * 0.68, -folderH * 0.68, folderW * 1.36, folderH * 1.56, 14);
       ctx.fillStyle = 'rgba(37, 99, 235, 0.12)';
@@ -791,13 +823,14 @@ function renderGitDiff(
     y += 10;
   }
 
-  // Active line as green addition (+) typed word-by-word synced to music
+  // Active line as green addition (+)
   const line = lyrics[activeIdx];
   const { cleanText, typedChars, isTypingActive } = getMusicWordTyping(
     line,
     lineElapsed,
     lineDuration,
-    input.metrics.energy
+    input.metrics.energy,
+    settings.typingMode
   );
   const activeRows = wrapTextLines(ctx, cleanText, cardW - 96);
   let remaining = typedChars;
@@ -848,7 +881,8 @@ function renderNvimCrt(
     line,
     lineElapsed,
     lineDuration,
-    metrics.energy
+    metrics.energy,
+    settings.typingMode
   );
   const isWordCam = settings.cameraMode === 'word';
 
@@ -1028,14 +1062,17 @@ function renderJsonApi(
   y += lineH;
 
   const line = lyrics[activeIdx];
-  const { cleanText, wt, typedChars, isTypingActive } = getMusicWordTyping(
+  const { cleanText, wt, typedChars, isTypingActive, isWordTyping } = getMusicWordTyping(
     line,
     lineElapsed,
     lineDuration,
-    metrics.energy
+    metrics.energy,
+    settings.typingMode
   );
   const rows = wrapTextLines(ctx, `"${cleanText}"`, maxW);
-  const isDone = typedChars >= cleanText.length && wt.wordElapsed >= wt.wordDuration * 0.72;
+  const isDone = isWordTyping
+    ? typedChars >= cleanText.length && wt.wordElapsed >= wt.wordDuration * 0.72
+    : typedChars >= cleanText.length;
   let remaining = isDone ? cleanText.length + 2 : typedChars + 1;
 
   rows.forEach((r, rIdx) => {
@@ -1077,7 +1114,8 @@ function renderBuildLog(
     line,
     lineElapsed,
     lineDuration,
-    metrics.energy
+    metrics.energy,
+    settings.typingMode
   );
   const isWordCam = settings.cameraMode === 'word';
 
@@ -1112,9 +1150,10 @@ function renderBuildLog(
     y += lineH * 1.3;
   }
 
-  // Active compiling lyric typed word-by-word synced to music
+  // Active compiling lyric
   const rows = wrapTextLines(ctx, cleanText, maxW - fontSize * 1.5);
-  let remaining = typedChars;
+  const isWordTyping = settings.typingMode === 'word';
+  let remaining = isWordTyping ? typedChars : cleanText.length;
   rows.forEach((r, idx) => {
     const count = clamp(remaining, 0, r.length);
     remaining -= r.length + 1;
@@ -1125,7 +1164,7 @@ function renderBuildLog(
     }
     ctx.fillStyle = '#FFFFFF';
     ctx.fillText(part, left + fontSize * 1.4, y);
-    if (count > 0 && (remaining <= 0 || idx === rows.length - 1)) {
+    if (isWordTyping && count > 0 && (remaining <= 0 || idx === rows.length - 1)) {
       const blink = Math.floor(input.time * 4) % 2 === 0 || isTypingActive;
       if (blink) {
         const curX = left + fontSize * 1.4 + ctx.measureText(part).width;
@@ -1235,7 +1274,8 @@ function renderNotebookCell(
     line,
     lineElapsed,
     lineDuration,
-    input.metrics.energy
+    input.metrics.energy,
+    settings.typingMode
   );
   const outFont = Math.round(fontSize * 1.25);
   ctx.font = `800 ${outFont}px "Plus Jakarta Sans", sans-serif`;

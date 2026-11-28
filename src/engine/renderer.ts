@@ -1443,7 +1443,9 @@ function renderCodeRainLyrics(
 
   const startX = -width * (isPortrait ? 0.41 : 0.44);
 
-  // Word-by-word music-synced typing count for the active code line
+  // Typing count for the active code line (word-by-word music mode vs classic smooth flow)
+  const isWordTyping = settings.typingMode === 'word';
+  const flowTypeDur = Math.min(Math.max(0.55, lineDuration * 0.65), 1.6);
   let activeVisibleChars = 1;
   let activeCursorWidth = 0;
   let camFollowX = 0;
@@ -1453,19 +1455,24 @@ function renderCodeRainLyrics(
     const fullLen = fullStr.length;
     const lyricStartIdx = Math.max(0, fullStr.indexOf(activeLyricClean));
     const lyricEndIdx = lyricStartIdx + activeLyricClean.length;
-    const lyricTypedChars = computeWordTypedCharCount(activeLyricClean, wt, metrics.energy);
-    const isLastWordDone =
-      wt.activeWordIdx >= activeCleanWords.length - 1 &&
-      wt.wordElapsed >= wt.wordDuration * 0.72;
-    activeVisibleChars = isLastWordDone
-      ? fullLen
-      : Math.min(lyricEndIdx, lyricStartIdx + lyricTypedChars);
+
+    if (isWordTyping) {
+      const lyricTypedChars = computeWordTypedCharCount(activeLyricClean, wt, metrics.energy);
+      const isLastWordDone =
+        wt.activeWordIdx >= activeCleanWords.length - 1 &&
+        wt.wordElapsed >= wt.wordDuration * 0.72;
+      activeVisibleChars = isLastWordDone
+        ? fullLen
+        : Math.min(lyricEndIdx, lyricStartIdx + lyricTypedChars);
+    } else {
+      activeVisibleChars = Math.max(1, Math.floor(clamp(lineElapsed / flowTypeDur, 0, 1) * fullLen));
+    }
 
     const typedStr = fullStr.slice(0, activeVisibleChars);
     activeCursorWidth = ctx.measureText(typedStr).width;
 
     if (isWordCam) {
-      // Lock camera smoothly onto the live typing cursor / active word being sung
+      // Lock camera smoothly onto the active word (or live typing cursor in word-typing mode)
       const prefixW = ctx.measureText(fullStr.slice(0, lyricStartIdx)).width;
       const wordCenters: number[] = [];
       let wCursor = prefixW;
@@ -1476,7 +1483,8 @@ function renderCodeRainLyrics(
       }
       const prevCX = wordCenters[wt.prevWordIdx] ?? activeCursorWidth;
       const curCX = wordCenters[wt.activeWordIdx] ?? activeCursorWidth;
-      const targetLocalX = lerp(prevCX, Math.max(curCX, activeCursorWidth - fontSize * 1.4), wt.snapEase);
+      const targetWordX = isWordTyping ? Math.max(curCX, activeCursorWidth - fontSize * 1.4) : curCX;
+      const targetLocalX = lerp(prevCX, targetWordX, wt.snapEase);
       camFollowX = -(startX + targetLocalX);
     } else {
       const maxSafeW = width * (isPortrait ? 0.72 : 0.78);
@@ -1550,7 +1558,9 @@ function renderCodeRainLyrics(
 
     // Blinking terminal cursor on active line
     if (isFocused) {
-      const isActivelyTyping = wt.wordElapsed < wt.wordDuration * 0.75;
+      const isActivelyTyping = isWordTyping
+        ? wt.wordElapsed < wt.wordDuration * 0.75
+        : lineElapsed < flowTypeDur;
       const blinkOn = Math.floor(input.time * 4) % 2 === 0 || isActivelyTyping;
       if (blinkOn) {
         ctx.fillStyle = '#F8FAFC';

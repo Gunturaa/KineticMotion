@@ -51,6 +51,7 @@ const DEFAULT_SETTINGS: ProjectSettings = {
   palette: INITIAL_TEMPLATE.palette,
   beatMode: 'audio',
   cameraMode: 'line',
+  typingMode: 'flow',
   bpm: INITIAL_TEMPLATE.bpm,
   fontSizeScale: INITIAL_TEMPLATE.fontSizeScale,
   motionIntensity: INITIAL_TEMPLATE.motionIntensity,

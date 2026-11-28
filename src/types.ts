@@ -41,6 +41,8 @@ export type BeatMode = 'audio' | 'bpm' | 'none';
 
 export type CameraFollowMode = 'line' | 'word';
 
+export type TypingAnimationMode = 'flow' | 'word';
+
 export type ExportResolution = '720p' | '1080p';
 export type ExportFps = 30 | 60;
 export type ExportFormat = 'auto' | 'mp4' | 'mov' | 'mov-alpha' | 'webm';
@@ -140,6 +142,7 @@ export interface ProjectSettings {
   palette: PaletteId;
   beatMode: BeatMode;
   cameraMode: CameraFollowMode;
+  typingMode: TypingAnimationMode;
   bpm: number; // 60 .. 190
   fontSizeScale: number; // 0.7 .. 1.4
   motionIntensity: number; // 0 .. 1.5

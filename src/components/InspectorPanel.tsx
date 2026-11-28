@@ -15,6 +15,7 @@ import {
   PostFxSettings,
   ProjectSettings,
   StylePresetId,
+  TypingAnimationMode,
   VisualizerStyle,
 } from '../types';
 import {
@@ -725,6 +726,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {settings.cameraMode === 'word'
                   ? 'Kamera zoom-in dan meluncur mengunci setiap kata satu per satu di semua template.'
                   : 'Kamera bergerak mengikuti pergantian kalimat seperti biasanya.'}
+              </p>
+
+              <span className="field-label">Animasi Ketik (Template Coding)</span>
+              <div className="segmented-control segmented-2" role="group" aria-label="Pilih Mode Animasi Ketik">
+                {(
+                  [
+                    { id: 'flow', label: 'Mengalir Biasa' },
+                    { id: 'word', label: 'Ketik Per Kata' },
+                  ] as { id: TypingAnimationMode; label: string }[]
+                ).map((tm) => (
+                  <button
+                    key={tm.id}
+                    type="button"
+                    className={settings.typingMode === tm.id ? 'is-active' : ''}
+                    onClick={() => onChangeSettings({ typingMode: tm.id })}
+                  >
+                    {tm.label}
+                  </button>
+                ))}
+              </div>
+              <p className="mode-caption">
+                {settings.typingMode === 'word'
+                  ? 'Teks diketik kata per kata sesuai ritme musik (mendukung timestamp kata dari AI).'
+                  : 'Teks diketik mengalir halus per kalimat seperti gaya default.'}
               </p>
 
               <span className="field-label">Mode Beat</span>
