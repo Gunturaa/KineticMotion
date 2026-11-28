@@ -1,4 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  guessTrackFromFilename,
+  LrclibResult,
+  lrclibResultToLines,
+  searchLrclib,
+  transcribeAudioWithAi,
+} from '../lib/autoLyrics';
 import { LyricLine, StylePresetId } from '../types';
 import {
   exportToLrc,
@@ -16,7 +23,14 @@ interface LyricEditorProps {
   isSyncMode: boolean;
   syncPointer: number;
   audioName: string | null;
+  audioFile: File | null;
+  audioDuration: number | null;
   coverName: string | null;
+  isSignedIn: boolean;
+  autoSuggestion: LrclibResult | null;
+  onDismissSuggestion: () => void;
+  onApplyMetadata: (title: string, artist: string) => void;
+  onOpenLogin: () => void;
   onAudioUpload: (file: File) => void;
   onCoverUpload: (file: File) => void;
   onUpdateLyrics: (lines: LyricLine[], autoFitClip?: boolean) => void;
@@ -34,7 +48,14 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   isSyncMode,
   syncPointer,
   audioName,
+  audioFile,
+  audioDuration,
   coverName,
+  isSignedIn,
+  autoSuggestion,
+  onDismissSuggestion,
+  onApplyMetadata,
+  onOpenLogin,
   onAudioUpload,
   onCoverUpload,
   onUpdateLyrics,
@@ -46,11 +67,31 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 }) => {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
+
+  // Auto Lyrics (LRCLIB search + Groq Whisper AI transcribe) state
+  const [autoPanel, setAutoPanel] = useState<'none' | 'lrclib' | 'ai'>('none');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<LrclibResult[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  const [aiLang, setAiLang] = useState('auto');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiInfo, setAiInfo] = useState<string | null>(null);
+
   const audioInputRef = useRef<HTMLInputElement>(null);
   const coverInputRef = useRef<HTMLInputElement>(null);
   const lrcInputRef = useRef<HTMLInputElement>(null);
 
   const firstTime = lyrics.length > 0 ? lyrics[0].time : 0;
+
+  useEffect(() => {
+    if (audioName) {
+      const guessed = guessTrackFromFilename(audioName);
+      if (guessed.query) setSearchQuery(guessed.query);
+    }
+  }, [audioName]);
 
   const handleLrcFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -92,6 +133,60 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
     a.download = 'lyrics.lrc';
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handleSearchLrclib = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!searchQuery.trim()) return;
+    setSearchLoading(true);
+    setSearchError(null);
+    try {
+      const res = await searchLrclib(searchQuery, audioDuration);
+      setSearchResults(res);
+      if (res.length === 0) {
+        setSearchError('Tidak ditemukan di LRCLIB. Coba kata kunci lain atau pakai AI Transcribe.');
+      }
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Gagal mencari lirik.');
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const handleSelectLrclib = (item: LrclibResult) => {
+    const lines = lrclibResultToLines(item);
+    if (lines.length > 0) {
+      onUpdateLyrics(lines, true);
+      onApplyMetadata(item.trackName, item.artistName);
+      onDismissSuggestion();
+      setAutoPanel('none');
+    }
+  };
+
+  const handleRunAiTranscribe = async () => {
+    setAiError(null);
+    setAiInfo(null);
+
+    if (!audioFile) {
+      setAiError('Upload file audio MP3/WAV dulu di bagian atas.');
+      return;
+    }
+    if (!isSignedIn) {
+      setAiError('AUTH_REQUIRED');
+      return;
+    }
+
+    setAiLoading(true);
+    try {
+      const result = await transcribeAudioWithAi(audioFile, aiLang);
+      onUpdateLyrics(result.lines, true);
+      setAiInfo(`Berhasil mendeteksi ${result.lines.length} baris lirik (${result.language}).`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mentranskrip audio.';
+      setAiError(msg);
+    } finally {
+      setAiLoading(false);
+    }
   };
 
   const handleLineChange = (id: string, patch: Partial<LyricLine>) => {
@@ -167,6 +262,34 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
             <span>{coverName ? coverName : 'Upload Cover Art (Opsional)'}</span>
           </button>
         </div>
+
+        {/* Auto-detected LRCLIB match banner */}
+        {autoSuggestion && (
+          <div className="auto-match-banner" role="status">
+            <div className="auto-match-text">
+              <strong>Lirik Synced Ditemukan</strong>
+              <span>
+                {autoSuggestion.trackName} / {autoSuggestion.artistName}
+              </span>
+            </div>
+            <div className="auto-match-actions">
+              <button
+                type="button"
+                className="btn-accent btn-mini-action"
+                onClick={() => handleSelectLrclib(autoSuggestion)}
+              >
+                Pakai
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={onDismissSuggestion}
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="panel-section panel-lyrics-wrap">
@@ -185,7 +308,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
               className="btn-ghost"
               onClick={() => lrcInputRef.current?.click()}
             >
-              Import .LRC
+              .LRC
             </button>
             <button
               type="button"
@@ -195,10 +318,133 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                 setBulkOpen((v) => !v);
               }}
             >
-              {bulkOpen ? 'Tutup Teks' : 'Tempel Teks'}
+              {bulkOpen ? 'Tutup' : 'Tempel'}
             </button>
           </div>
         </div>
+
+        {/* Auto Lyrics Switcher: LRCLIB Free Search vs Groq Whisper AI */}
+        <div className="auto-lyrics-bar">
+          <button
+            type="button"
+            className={`btn-auto-tab ${autoPanel === 'lrclib' ? 'is-active' : ''}`}
+            onClick={() => setAutoPanel((p) => (p === 'lrclib' ? 'none' : 'lrclib'))}
+          >
+            Cari LRC (Gratis)
+          </button>
+          <button
+            type="button"
+            className={`btn-auto-tab ${autoPanel === 'ai' ? 'is-active' : ''}`}
+            onClick={() => setAutoPanel((p) => (p === 'ai' ? 'none' : 'ai'))}
+          >
+            AI Transcribe
+          </button>
+        </div>
+
+        {autoPanel === 'lrclib' && (
+          <div className="auto-drawer">
+            <form className="auto-search-form" onSubmit={handleSearchLrclib}>
+              <input
+                type="text"
+                aria-label="Cari judul lagu atau artis di LRCLIB"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Judul lagu / Artis (misal: Neck Deep December)"
+              />
+              <button type="submit" className="btn-accent btn-mini-action" disabled={searchLoading}>
+                {searchLoading ? '...' : 'Cari'}
+              </button>
+            </form>
+
+            {searchError && (
+              <p className="export-error" role="alert">
+                {searchError}
+              </p>
+            )}
+
+            {searchResults.length > 0 && (
+              <div className="lrclib-results" role="list">
+                {searchResults.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="listitem"
+                    className="lrclib-item"
+                    onClick={() => handleSelectLrclib(item)}
+                  >
+                    <div className="lrclib-item-main">
+                      <strong>{item.trackName}</strong>
+                      <span>{item.artistName}</span>
+                    </div>
+                    <div className="lrclib-item-meta">
+                      <span className={`sync-tag ${item.syncedLyrics ? 'is-synced' : ''}`}>
+                        {item.syncedLyrics ? 'SYNCED' : 'PLAIN'}
+                      </span>
+                      {item.duration ? (
+                        <span className="dur-tag">
+                          {Math.floor(item.duration / 60)}:{String(Math.round(item.duration % 60)).padStart(2, '0')}
+                        </span>
+                      ) : null}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {autoPanel === 'ai' && (
+          <div className="auto-drawer">
+            <p className="auto-drawer-desc">
+              Deteksi lirik & timestamp langsung dari audio MP3 lewat Groq Whisper (cocok untuk lagu cover, remix, atau yang belum ada di LRCLIB).
+            </p>
+            <div className="ai-controls-row">
+              <select
+                aria-label="Bahasa audio untuk AI Transcribe"
+                value={aiLang}
+                onChange={(e) => setAiLang(e.target.value)}
+                disabled={aiLoading}
+              >
+                <option value="auto">Bahasa: Auto</option>
+                <option value="id">Indonesia</option>
+                <option value="en">English</option>
+                <option value="ja">Japanese</option>
+                <option value="ko">Korean</option>
+              </select>
+              <button
+                type="button"
+                className="btn-accent btn-mini-action"
+                disabled={aiLoading || !audioFile}
+                onClick={handleRunAiTranscribe}
+              >
+                {aiLoading ? 'Mentranskrip...' : 'Mulai AI'}
+              </button>
+            </div>
+
+            {!audioFile && (
+              <p className="modal-muted">Upload file MP3/WAV dulu di atas sebelum menjalankan AI Transcribe.</p>
+            )}
+
+            {aiError === 'AUTH_REQUIRED' ? (
+              <div className="ai-auth-prompt">
+                <span>Login dulu untuk menggunakan AI Transcribe.</span>
+                <button type="button" className="btn-ghost" onClick={onOpenLogin}>
+                  Buka Login
+                </button>
+              </div>
+            ) : aiError ? (
+              <p className="export-error" role="alert">
+                {aiError}
+              </p>
+            ) : null}
+
+            {aiInfo && (
+              <p className="modal-info" role="status">
+                {aiInfo}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="sync-toolbar">
           <button

@@ -8,6 +8,11 @@ import { AudioEngine, decodeAudioWaveform } from './engine/audio';
 import { transcodeInBrowser } from './engine/ffmpegWasm';
 import { renderFrame } from './engine/renderer';
 import {
+  guessTrackFromFilename,
+  LrclibResult,
+  searchLrclib,
+} from './lib/autoLyrics';
+import {
   CloudProjectRecord,
   loadCloudProject,
   saveCloudProject,
@@ -113,6 +118,8 @@ export const App: React.FC = () => {
   const [audioDuration, setAudioDuration] = useState<number | null>(null);
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [audioName, setAudioName] = useState<string | null>(null);
+  const [audioFileState, setAudioFileState] = useState<File | null>(null);
+  const [autoLyricSuggestion, setAutoLyricSuggestion] = useState<LrclibResult | null>(null);
   const [waveformPeaks, setWaveformPeaks] = useState<number[]>([]);
   const [coverName, setCoverName] = useState<string | null>(null);
   const [beatLevel, setBeatLevel] = useState(0);
@@ -274,12 +281,27 @@ export const App: React.FC = () => {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     const url = URL.createObjectURL(file);
     audioFileRef.current = file;
+    setAudioFileState(file);
     setAudioUrl(url);
     setAudioName(file.name);
+    setAutoLyricSuggestion(null);
     setIsPlaying(false);
     setCurrentTime(clipStart);
     timeRef.current = clipStart;
     setSettings((s) => (s.beatMode === 'bpm' ? { ...s, beatMode: 'audio' } : s));
+
+    // Background LRCLIB auto-match based on MP3 filename
+    const guessed = guessTrackFromFilename(file.name);
+    if (guessed.query.length >= 3) {
+      searchLrclib(guessed.query)
+        .then((matches) => {
+          const bestSynced = matches.find((m) => Boolean(m.syncedLyrics));
+          if (bestSynced) {
+            setAutoLyricSuggestion(bestSynced);
+          }
+        })
+        .catch(() => {});
+    }
 
     // Decode waveform peaks asynchronously for the timeline
     const peaks = await decodeAudioWaveform(file, 180);
@@ -583,6 +605,7 @@ export const App: React.FC = () => {
       } else {
         if (audioUrl) URL.revokeObjectURL(audioUrl);
         audioFileRef.current = null;
+        setAudioFileState(null);
         setAudioUrl(null);
         setAudioName(null);
         setAudioDuration(null);
@@ -1015,7 +1038,16 @@ export const App: React.FC = () => {
           isSyncMode={isSyncMode}
           syncPointer={syncPointer}
           audioName={audioName}
+          audioFile={audioFileState}
+          audioDuration={audioDuration}
           coverName={coverName}
+          isSignedIn={Boolean(user)}
+          autoSuggestion={autoLyricSuggestion}
+          onDismissSuggestion={() => setAutoLyricSuggestion(null)}
+          onApplyMetadata={(title, artist) =>
+            setSettings((s) => ({ ...s, title, artist }))
+          }
+          onOpenLogin={() => setCloudModalOpen(true)}
           onAudioUpload={handleAudioUpload}
           onCoverUpload={handleCoverUpload}
           onUpdateLyrics={handleUpdateLyrics}
