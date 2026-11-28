@@ -196,19 +196,9 @@ export function drawVideoLayer(
     }
   }
 
-  if (isSelected && !isExporting) {
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 4;
-    ctx.setLineDash([12, 8]);
-    if (isCircle) {
-      ctx.beginPath();
-      ctx.arc(0, 0, Math.min(frameW, frameH) / 2 + 10, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      ctx.strokeRect(-frameW * 0.48, -frameH * 0.48, frameW * 0.96, frameH * 0.96);
-    }
-    ctx.setLineDash([]);
-  }
+  void isSelected;
+  void isExporting;
+  void palette;
 
   ctx.restore();
 }
@@ -304,13 +294,8 @@ export function drawVisualizerLayer(
     }
   }
 
-  if (isSelected && !isExporting) {
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 3;
-    ctx.setLineDash([10, 8]);
-    ctx.strokeRect(-width * 0.42, -height * 0.16, width * 0.84, height * 0.32);
-    ctx.setLineDash([]);
-  }
+  void isSelected;
+  void isExporting;
 
   ctx.restore();
 }

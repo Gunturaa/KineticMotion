@@ -503,20 +503,7 @@ function drawImageLayer(
     }
   }
 
-  if (isSelected && !input.isExporting) {
-    ctx.strokeStyle = palette.accent;
-    ctx.lineWidth = 4;
-    ctx.setLineDash([12, 8]);
-    if (isCircle) {
-      ctx.beginPath();
-      ctx.arc(0, 0, Math.min(drawW, drawH) / 2 + 12, 0, Math.PI * 2);
-      ctx.stroke();
-    } else {
-      ctx.strokeRect(-drawW / 2 - 12, -drawH / 2 - 12, drawW + 24, drawH + 24);
-    }
-    ctx.setLineDash([]);
-  }
-
+  void isSelected;
   ctx.restore();
 }
 

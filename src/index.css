@@ -1470,6 +1470,364 @@ input:disabled {
   touch-action: none;
 }
 
+/* CapCut-Style Direct On-Canvas Transform & Crop Gizmo */
+.gizmo-overlay {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 6;
+}
+
+.gizmo-guide-v {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: rgba(255, 59, 29, 0.85);
+  pointer-events: none;
+}
+
+.gizmo-guide-h {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(255, 59, 29, 0.85);
+  pointer-events: none;
+}
+
+.gizmo-box {
+  position: absolute;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.gizmo-box.is-crop {
+  border-color: #facc15;
+  cursor: grab;
+}
+
+.gizmo-box.is-crop:active {
+  cursor: grabbing;
+}
+
+.gizmo-box.is-circle {
+  border-radius: 999px;
+}
+
+.gizmo-crop-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.gizmo-crop-grid span {
+  position: absolute;
+  background: rgba(250, 204, 21, 0.45);
+}
+
+.gizmo-crop-grid span:nth-child(1) {
+  left: 33.33%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.gizmo-crop-grid span:nth-child(2) {
+  left: 66.66%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.gizmo-crop-grid span:nth-child(3) {
+  top: 33.33%;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.gizmo-crop-grid span:nth-child(4) {
+  top: 66.66%;
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.gizmo-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55);
+  touch-action: none;
+  z-index: 2;
+}
+
+.gizmo-box.is-crop .gizmo-corner {
+  border-color: #facc15;
+  border-radius: 3px;
+}
+
+.gizmo-corner.corner-nw {
+  top: -9px;
+  left: -9px;
+  cursor: nwse-resize;
+}
+
+.gizmo-corner.corner-ne {
+  top: -9px;
+  right: -9px;
+  cursor: nesw-resize;
+}
+
+.gizmo-corner.corner-sw {
+  bottom: -9px;
+  left: -9px;
+  cursor: nesw-resize;
+}
+
+.gizmo-corner.corner-se {
+  bottom: -9px;
+  right: -9px;
+  cursor: nwse-resize;
+}
+
+.gizmo-rotate-handle {
+  position: absolute;
+  top: -36px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--bg-panel);
+  border: 2px solid #ffffff;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.6);
+}
+
+.gizmo-rotate-handle::after {
+  content: '';
+  position: absolute;
+  top: 24px;
+  left: 50%;
+  width: 2px;
+  height: 10px;
+  transform: translateX(-50%);
+  background: #ffffff;
+  pointer-events: none;
+}
+
+.gizmo-live-pill {
+  position: absolute;
+  bottom: -30px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: rgba(11, 11, 13, 0.92);
+  border: 1px solid var(--accent);
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* CapCut Floating Quick Bar below Canvas */
+.canvas-quickbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 7px 16px;
+  border-top: 1px solid var(--border-subtle);
+  background: #141419;
+}
+
+.quickbar-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.quickbar-layer-tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary);
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quickbar-metric {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  min-width: 40px;
+  text-align: center;
+}
+
+/* CapCut Visual Media Layer Duration Tracks */
+.timeline-stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.layer-tracks-wrap {
+  width: 100%;
+  max-height: 76px;
+  overflow-y: auto;
+}
+
+.layer-tracks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.layer-track-lane {
+  position: relative;
+  width: 100%;
+  height: 24px;
+  background: var(--bg-root);
+  border: 1px solid rgba(39, 39, 46, 0.75);
+  border-radius: 4px;
+}
+
+.layer-clip-bar {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+  background: rgba(59, 130, 246, 0.24);
+  border: 1px solid rgba(59, 130, 246, 0.65);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  overflow: hidden;
+}
+
+.layer-clip-bar.type-gif {
+  background: rgba(250, 204, 21, 0.22);
+  border-color: rgba(250, 204, 21, 0.75);
+}
+
+.layer-clip-bar.type-video {
+  background: rgba(168, 85, 247, 0.25);
+  border-color: rgba(168, 85, 247, 0.72);
+}
+
+.layer-clip-bar.type-visualizer {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.65);
+}
+
+.layer-clip-bar.is-selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.layer-clip-bar.is-dragging {
+  cursor: grabbing;
+}
+
+.clip-trim-edge {
+  position: relative;
+  width: 11px;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: rgba(255, 255, 255, 0.16);
+  cursor: ew-resize;
+  flex-shrink: 0;
+  touch-action: none;
+}
+
+.clip-trim-edge::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.85);
+  border-radius: 1px;
+}
+
+.layer-clip-bar.is-selected .clip-trim-edge {
+  background: var(--accent);
+}
+
+.clip-bar-label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 5px;
+  font-size: 10px;
+  color: #ffffff;
+  pointer-events: none;
+}
+
+.clip-bar-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.42);
+  flex-shrink: 0;
+}
+
+.clip-bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.clip-bar-dur {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: rgba(255, 255, 255, 0.8);
+  flex-shrink: 0;
+}
+
 .drop-overlay {
   position: absolute;
   inset: 0;
@@ -2149,6 +2507,54 @@ input:disabled {
 
   .trim-handle {
     width: 30px;
+  }
+
+  .gizmo-corner {
+    width: 24px;
+    height: 24px;
+  }
+
+  .gizmo-corner.corner-nw {
+    top: -12px;
+    left: -12px;
+  }
+
+  .gizmo-corner.corner-ne {
+    top: -12px;
+    right: -12px;
+  }
+
+  .gizmo-corner.corner-sw {
+    bottom: -12px;
+    left: -12px;
+  }
+
+  .gizmo-corner.corner-se {
+    bottom: -12px;
+    right: -12px;
+  }
+
+  .gizmo-rotate-handle {
+    top: -42px;
+    width: 32px;
+    height: 32px;
+  }
+
+  .gizmo-rotate-handle::after {
+    top: 30px;
+  }
+
+  .canvas-quickbar {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+
+  .layer-track-lane {
+    height: 32px;
+  }
+
+  .clip-trim-edge {
+    width: 18px;
   }
 
   .transport-controls-row {

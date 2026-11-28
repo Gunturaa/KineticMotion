@@ -1,4 +1,5 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { isGifAsset } from '../engine/gifDecoder';
 import {
   ASPECT_DIMENSIONS,
   AspectRatioId,
@@ -6,12 +7,24 @@ import {
   CameraFollowMode,
   LayerItem,
   LyricLine,
+  MediaCropRatio,
 } from '../types';
 import { formatTime } from '../utils/lrc';
+import { CanvasTransformGizmo, GizmoEditMode } from './CanvasTransformGizmo';
 import { PauseIcon, PlayIcon } from './Icons';
+import { LayerTimelineTracks } from './LayerTimelineTracks';
 import { WaveformTimeline } from './WaveformTimeline';
 
 export type ClipMode = 'lyrics' | 'full' | 'custom';
+
+const QUICK_CROP_CHIPS: { id: MediaCropRatio; label: string }[] = [
+  { id: 'original', label: 'Asli' },
+  { id: '1:1', label: '1:1' },
+  { id: '4:5', label: '4:5' },
+  { id: '16:9', label: '16:9' },
+  { id: '9:16', label: '9:16' },
+  { id: 'circle', label: 'Bulat' },
+];
 
 interface StageCanvasProps {
   canvasRef: React.RefObject<HTMLCanvasElement>;
@@ -29,11 +42,13 @@ interface StageCanvasProps {
   beatLevel: number;
   waveformPeaks: number[];
   lyrics: LyricLine[];
+  layers: LayerItem[];
   isExporting: boolean;
   isSyncMode: boolean;
   syncPointer: number;
   totalLines: number;
   selectedLayer: LayerItem | null;
+  selectedLayerAspect: number;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
   onMoveLyricTime: (id: string, newTime: number) => void;
@@ -48,7 +63,8 @@ interface StageCanvasProps {
   onBeatModeChange: (mode: BeatMode) => void;
   onCameraModeChange: (mode: CameraFollowMode) => void;
   onDropMediaOnStage: (file: File, normX: number, normY: number) => void;
-  onDragSelectedLayer: (x: number, y: number) => void;
+  onSelectLayer: (id: string | null) => void;
+  onUpdateLayer: (id: string, patch: Partial<LayerItem>) => void;
 }
 
 export const StageCanvas: React.FC<StageCanvasProps> = ({
@@ -67,11 +83,13 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   beatLevel,
   waveformPeaks,
   lyrics,
+  layers,
   isExporting,
   isSyncMode,
   syncPointer,
   totalLines,
   selectedLayer,
+  selectedLayerAspect,
   onTogglePlay,
   onSeek,
   onMoveLyricTime,
@@ -86,19 +104,40 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onBeatModeChange,
   onCameraModeChange,
   onDropMediaOnStage,
-  onDragSelectedLayer,
+  onSelectLayer,
+  onUpdateLayer,
 }) => {
   const dims = ASPECT_DIMENSIONS[aspectRatio];
   const [isDragOver, setIsDragOver] = useState(false);
-  const dragStateRef = useRef<{
-    active: boolean;
-    startClientX: number;
-    startClientY: number;
-    startLayerX: number;
-    startLayerY: number;
-  } | null>(null);
+  const [gizmoMode, setGizmoMode] = useState<GizmoEditMode>('transform');
 
   const clipLenSec = Math.max(0.5, clipEnd - clipStart);
+  const isMediaLayer = Boolean(
+    selectedLayer && (selectedLayer.type === 'image' || selectedLayer.type === 'video')
+  );
+  const isAnimatedMedia = Boolean(
+    selectedLayer &&
+      (selectedLayer.type === 'video' ||
+        (selectedLayer.type === 'image' && isGifAsset(selectedLayer.assetName || selectedLayer.assetSrc)))
+  );
+  const isLayerEditable = Boolean(
+    selectedLayer &&
+      selectedLayer.visible &&
+      selectedLayer.type !== 'background' &&
+      selectedLayer.type !== 'hud'
+  );
+  const isLayerVisibleNow = Boolean(
+    selectedLayer &&
+      (selectedLayer.startTime === undefined || currentTime >= selectedLayer.startTime) &&
+      (selectedLayer.endTime === undefined || currentTime <= selectedLayer.endTime)
+  );
+
+  // Reset to Transform mode whenever switching to a non-media layer
+  useEffect(() => {
+    if (!isMediaLayer && gizmoMode === 'crop') {
+      setGizmoMode('transform');
+    }
+  }, [gizmoMode, isMediaLayer]);
 
   const handleDragOver = (e: React.DragEvent) => {
     if (e.dataTransfer.types.includes('Files')) {
@@ -123,44 +162,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     onDropMediaOnStage(file, Number(normX.toFixed(2)), Number(normY.toFixed(2)));
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!selectedLayer || selectedLayer.type === 'background' || selectedLayer.type === 'hud' || isExporting) {
-      return;
-    }
-    e.currentTarget.setPointerCapture(e.pointerId);
-    dragStateRef.current = {
-      active: true,
-      startClientX: e.clientX,
-      startClientY: e.clientY,
-      startLayerX: selectedLayer.x,
-      startLayerY: selectedLayer.y,
-    };
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const st = dragStateRef.current;
-    if (!st?.active) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const dx = (e.clientX - st.startClientX) / rect.width;
-    const dy = (e.clientY - st.startClientY) / rect.height;
-    const nextX = Math.max(-0.6, Math.min(0.6, Number((st.startLayerX + dx).toFixed(3))));
-    const nextY = Math.max(-0.6, Math.min(0.6, Number((st.startLayerY + dy).toFixed(3))));
-    onDragSelectedLayer(nextX, nextY);
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (dragStateRef.current?.active) {
-      dragStateRef.current = null;
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-  };
-
   const clipModeLabel =
     clipMode === 'custom'
       ? `Reff ${clipLenSec.toFixed(1)}s`
       : clipMode === 'lyrics'
       ? 'Ikuti Lirik'
       : 'Full Audio';
+
+  const trackViewStart = trimOpen ? 0 : clipStart;
+  const trackViewEnd = trimOpen ? Math.max(1, duration) : clipEnd;
 
   return (
     <main className="stage-panel" aria-label="Kanvas Preview">
@@ -180,9 +190,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         </div>
 
         <div className="stage-hint">
-          {selectedLayer && selectedLayer.type !== 'background' && selectedLayer.type !== 'hud'
-            ? `Layer aktif: ${selectedLayer.name} (geser di kanvas)`
-            : 'Drag & drop gambar atau video (.mp4) ke kanvas'}
+          {isLayerEditable && selectedLayer
+            ? `${selectedLayer.name}: tarik sudut (Zoom), atas (Putar), tengah (${gizmoMode === 'crop' ? 'Geser Crop' : 'Pindah'})`
+            : 'Drag & drop gambar, GIF, atau video (.mp4) ke kanvas'}
         </div>
 
         <div className="beat-controls-inline">
@@ -260,14 +270,23 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             width={dims.width}
             height={dims.height}
             className="stage-canvas"
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerUp}
           />
+
+          {/* CapCut-Style Direct Visual Transform & Crop Gizmo */}
+          {selectedLayer && isLayerEditable && isLayerVisibleNow && !isExporting && (
+            <CanvasTransformGizmo
+              layer={selectedLayer}
+              aspectRatio={aspectRatio}
+              mediaAspect={selectedLayerAspect}
+              mode={gizmoMode}
+              disabled={isExporting}
+              onUpdateLayer={onUpdateLayer}
+            />
+          )}
 
           {isDragOver && (
             <div className="drop-overlay" role="status">
-              <strong>Lepas gambar atau video di sini</strong>
+              <strong>Lepas gambar, GIF, atau video di sini</strong>
               <span>Tambah sebagai layer baru di posisi ini</span>
             </div>
           )}
@@ -289,6 +308,136 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           )}
         </div>
       </div>
+
+      {/* CapCut-Style Direct Visual Toolbar for Selected Layer */}
+      {selectedLayer && isLayerEditable && !isExporting && (
+        <div className="canvas-quickbar" role="toolbar" aria-label={`Aksi Cepat ${selectedLayer.name}`}>
+          <div className="quickbar-group">
+            <span className="quickbar-layer-tag">{selectedLayer.name}</span>
+
+            {isMediaLayer && (
+              <div className="beat-mode-group cam-mode-group" role="group" aria-label="Mode Manipulasi Kanvas">
+                <button
+                  type="button"
+                  className={`beat-mode-btn ${gizmoMode === 'transform' ? 'is-active' : ''}`}
+                  onClick={() => setGizmoMode('transform')}
+                >
+                  Transform
+                </button>
+                <button
+                  type="button"
+                  className={`beat-mode-btn ${gizmoMode === 'crop' ? 'is-active' : ''}`}
+                  onClick={() => setGizmoMode('crop')}
+                >
+                  Crop
+                </button>
+              </div>
+            )}
+
+            {!isLayerVisibleNow && (
+              <button
+                type="button"
+                className="btn-tool-chip is-highlight"
+                onClick={() => onSeek(selectedLayer.startTime ?? clipStart)}
+              >
+                Lompat ke Layer ({formatTime(selectedLayer.startTime ?? clipStart)})
+              </button>
+            )}
+          </div>
+
+          <div className="quickbar-group">
+            {gizmoMode === 'crop' && isMediaLayer ? (
+              <>
+                {QUICK_CROP_CHIPS.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`btn-tool-chip ${(selectedLayer.cropRatio ?? 'original') === c.id ? 'is-highlight' : ''}`}
+                    onClick={() => onUpdateLayer(selectedLayer.id, { cropRatio: c.id })}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="btn-tool-chip"
+                  onClick={() =>
+                    onUpdateLayer(selectedLayer.id, {
+                      cropRatio: 'original',
+                      cropZoom: 1,
+                      cropX: 0,
+                      cropY: 0,
+                    })
+                  }
+                >
+                  Reset
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  className="btn-tool-chip"
+                  onClick={() =>
+                    onUpdateLayer(selectedLayer.id, {
+                      scale: Number(Math.max(0.25, selectedLayer.scale - 0.1).toFixed(2)),
+                    })
+                  }
+                  aria-label="Perkecil layer"
+                >
+                  −
+                </button>
+                <span className="quickbar-metric">{Math.round(selectedLayer.scale * 100)}%</span>
+                <button
+                  type="button"
+                  className="btn-tool-chip"
+                  onClick={() =>
+                    onUpdateLayer(selectedLayer.id, {
+                      scale: Number(Math.min(2.5, selectedLayer.scale + 0.1).toFixed(2)),
+                    })
+                  }
+                  aria-label="Perbesar layer"
+                >
+                  +
+                </button>
+                {isAnimatedMedia && (
+                  <button
+                    type="button"
+                    className="btn-tool-chip"
+                    title="Klik untuk ganti kecepatan putar GIF/Video"
+                    onClick={() => {
+                      const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
+                      const cur = selectedLayer.playbackSpeed ?? 1;
+                      const nextIdx = (speeds.findIndex((s) => Math.abs(s - cur) < 0.08) + 1) % speeds.length;
+                      onUpdateLayer(selectedLayer.id, { playbackSpeed: speeds[nextIdx] });
+                    }}
+                  >
+                    {(selectedLayer.playbackSpeed ?? 1).toFixed(2).replace(/\.00$/, '')}x
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-tool-chip"
+                  onClick={() =>
+                    onUpdateLayer(selectedLayer.id, { x: 0, y: 0, scale: 1, rotation: 0 })
+                  }
+                >
+                  Reset
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              className="btn-tool-chip"
+              onClick={() => onSelectLayer(null)}
+              title="Sembunyikan kotak gizmo untuk preview bersih"
+            >
+              Selesai
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Collapsible Trim Reff (In / Out) Strip */}
       {trimOpen && (
@@ -359,21 +508,35 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       <div className="transport-bar">
         <div className="transport-waveform-slot">
-          <WaveformTimeline
-            peaks={waveformPeaks}
-            lyrics={lyrics}
-            currentTime={currentTime}
-            clipStart={clipStart}
-            clipEnd={clipEnd}
-            duration={duration}
-            disabled={isExporting}
-            isTrimMode={trimOpen}
-            trimStart={clipStart}
-            trimEnd={clipEnd}
-            onSeek={onSeek}
-            onMoveLyricTime={onMoveLyricTime}
-            onChangeTrimRange={onChangeTrimRange}
-          />
+          <div className="timeline-stack">
+            <WaveformTimeline
+              peaks={waveformPeaks}
+              lyrics={lyrics}
+              currentTime={currentTime}
+              clipStart={clipStart}
+              clipEnd={clipEnd}
+              duration={duration}
+              disabled={isExporting}
+              isTrimMode={trimOpen}
+              trimStart={clipStart}
+              trimEnd={clipEnd}
+              onSeek={onSeek}
+              onMoveLyricTime={onMoveLyricTime}
+              onChangeTrimRange={onChangeTrimRange}
+            />
+
+            {/* CapCut-Style Draggable Duration Bars for Media Layers (GIF / Image / Video / EQ) */}
+            <LayerTimelineTracks
+              layers={layers}
+              selectedLayerId={selectedLayer?.id ?? null}
+              viewStart={trackViewStart}
+              viewEnd={trackViewEnd}
+              duration={duration}
+              disabled={isExporting}
+              onSelectLayer={(id) => onSelectLayer(id)}
+              onUpdateLayer={onUpdateLayer}
+            />
+          </div>
         </div>
 
         <div className="transport-controls-row">

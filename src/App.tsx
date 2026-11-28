@@ -393,6 +393,17 @@ export const App: React.FC = () => {
     [layers, selectedLayerId]
   );
 
+  const selectedLayerAspect = useMemo(() => {
+    if (!selectedLayer?.assetSrc) return 1;
+    const gif = gifCacheRef.current.get(selectedLayer.assetSrc);
+    if (gif && gif.width > 0 && gif.height > 0) return gif.width / gif.height;
+    const img = imageCacheRef.current.get(selectedLayer.assetSrc);
+    if (img && img.naturalWidth > 0 && img.naturalHeight > 0) return img.naturalWidth / img.naturalHeight;
+    const vid = videoCacheRef.current.get(selectedLayer.assetSrc);
+    if (vid && vid.videoWidth > 0 && vid.videoHeight > 0) return vid.videoWidth / vid.videoHeight;
+    return 1;
+  }, [selectedLayer]);
+
   const handleAudioUpload = async (file: File) => {
     if (audioUrl) URL.revokeObjectURL(audioUrl);
     const url = URL.createObjectURL(file);
@@ -1235,11 +1246,13 @@ export const App: React.FC = () => {
           beatLevel={beatLevel}
           waveformPeaks={waveformPeaks}
           lyrics={lyrics}
+          layers={layers}
           isExporting={isExporting}
           isSyncMode={isSyncMode}
           syncPointer={syncPointer}
           totalLines={lyrics.length}
           selectedLayer={selectedLayer}
+          selectedLayerAspect={selectedLayerAspect}
           onTogglePlay={handleTogglePlay}
           onSeek={handleSeek}
           onMoveLyricTime={handleMoveLyricTime}
@@ -1254,11 +1267,8 @@ export const App: React.FC = () => {
           onBeatModeChange={(beatMode) => setSettings((s) => ({ ...s, beatMode }))}
           onCameraModeChange={(cameraMode) => setSettings((s) => ({ ...s, cameraMode }))}
           onDropMediaOnStage={handleAddMediaLayer}
-          onDragSelectedLayer={(x, y) => {
-            if (selectedLayerId) {
-              handleUpdateLayer(selectedLayerId, { x, y });
-            }
-          }}
+          onSelectLayer={setSelectedLayerId}
+          onUpdateLayer={handleUpdateLayer}
         />
 
         <InspectorPanel
