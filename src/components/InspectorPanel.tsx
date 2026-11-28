@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { isGifAsset } from '../engine/gifDecoder';
 import { MOTION_TEMPLATES } from '../templates';
 import {
   BeatMode,
@@ -9,6 +10,7 @@ import {
   ImageZoomMode,
   LayerItem,
   LyricFontId,
+  MediaCropRatio,
   MotionTemplate,
   PALETTES,
   PaletteId,
@@ -18,6 +20,7 @@ import {
   TypingAnimationMode,
   VisualizerStyle,
 } from '../types';
+import { formatTime } from '../utils/lrc';
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -36,6 +39,10 @@ interface InspectorPanelProps {
   settings: ProjectSettings;
   layers: LayerItem[];
   selectedLayerId: string | null;
+  currentTime: number;
+  clipStart: number;
+  clipEnd: number;
+  duration: number;
   isExporting: boolean;
   exportStatusText: string | null;
   exportProgress: number;
@@ -98,10 +105,23 @@ const VIS_STYLES: { id: VisualizerStyle; label: string }[] = [
   { id: 'ring', label: 'Circular Ring' },
 ];
 
+const CROP_RATIOS: { id: MediaCropRatio; label: string }[] = [
+  { id: 'original', label: 'Asli (Tanpa Potong)' },
+  { id: '1:1', label: '1:1 Kotak' },
+  { id: '4:5', label: '4:5 Portrait' },
+  { id: '16:9', label: '16:9 Landscape' },
+  { id: '9:16', label: '9:16 Reels' },
+  { id: 'circle', label: 'Lingkaran' },
+];
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   settings,
   layers,
   selectedLayerId,
+  currentTime,
+  clipStart,
+  clipEnd,
+  duration,
   isExporting,
   exportStatusText,
   exportProgress,
@@ -391,7 +411,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             <span className="layer-name">{layer.name}</span>
                             <span className="layer-type">
                               {isMedia
-                                ? layer.assetName || `${layer.type.toUpperCase()} Asset`
+                                ? `${isGifAsset(layer.assetName || layer.assetSrc) ? 'GIF · ' : ''}${
+                                    layer.startTime !== undefined || layer.endTime !== undefined
+                                      ? `${formatTime(layer.startTime ?? clipStart)}-${formatTime(layer.endTime ?? clipEnd)}`
+                                      : layer.assetName || `${layer.type.toUpperCase()} Asset`
+                                  }`
                                 : layer.type === 'visualizer'
                                   ? (layer.visualizerStyle ?? 'bars').toUpperCase()
                                   : layer.type.toUpperCase()}
@@ -457,19 +481,225 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
                 <div className="slider-stack">
                   {(selectedLayer.type === 'image' || selectedLayer.type === 'video') && (
-                    <div className="field-group">
-                      <label htmlFor="layer-zoom-mode" className="field-label">Animasi Zoom</label>
-                      <select
-                        id="layer-zoom-mode"
-                        value={selectedLayer.zoomMode ?? 'beat-pump'}
-                        onChange={(e) =>
-                          onUpdateLayer(selectedLayer.id, { zoomMode: e.target.value as ImageZoomMode })
-                        }
-                      >
-                        {ZOOM_MODES.map((zm) => (
-                          <option key={zm.id} value={zm.id}>{zm.label}</option>
-                        ))}
-                      </select>
+                    <>
+                      <div className="field-group">
+                        <label htmlFor="layer-zoom-mode" className="field-label">Animasi Zoom</label>
+                        <select
+                          id="layer-zoom-mode"
+                          value={selectedLayer.zoomMode ?? 'beat-pump'}
+                          onChange={(e) =>
+                            onUpdateLayer(selectedLayer.id, { zoomMode: e.target.value as ImageZoomMode })
+                          }
+                        >
+                          {ZOOM_MODES.map((zm) => (
+                            <option key={zm.id} value={zm.id}>{zm.label}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Crop & Inner Zoom Controls */}
+                      <div className="layer-subcard">
+                        <div className="layer-subcard-head">
+                          <span>Crop & Zoom Isi</span>
+                          {((selectedLayer.cropRatio && selectedLayer.cropRatio !== 'original') ||
+                            (selectedLayer.cropZoom ?? 1) > 1.01 ||
+                            Math.abs(selectedLayer.cropX ?? 0) > 0.01 ||
+                            Math.abs(selectedLayer.cropY ?? 0) > 0.01) && (
+                            <button
+                              type="button"
+                              className="btn-tool-chip"
+                              onClick={() =>
+                                onUpdateLayer(selectedLayer.id, {
+                                  cropRatio: 'original',
+                                  cropZoom: 1,
+                                  cropX: 0,
+                                  cropY: 0,
+                                })
+                              }
+                            >
+                              Reset Crop
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="field-group">
+                          <label htmlFor="layer-crop-ratio" className="field-label">Bentuk / Rasio Crop</label>
+                          <select
+                            id="layer-crop-ratio"
+                            value={selectedLayer.cropRatio ?? 'original'}
+                            onChange={(e) =>
+                              onUpdateLayer(selectedLayer.id, {
+                                cropRatio: e.target.value as MediaCropRatio,
+                              })
+                            }
+                          >
+                            {CROP_RATIOS.map((cr) => (
+                              <option key={cr.id} value={cr.id}>{cr.label}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <label className="slider-row">
+                          <span>Zoom Isi ({Math.round((selectedLayer.cropZoom ?? 1) * 100)}%)</span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={3}
+                            step={0.05}
+                            value={selectedLayer.cropZoom ?? 1}
+                            onChange={(e) =>
+                              onUpdateLayer(selectedLayer.id, { cropZoom: parseFloat(e.target.value) })
+                            }
+                          />
+                        </label>
+
+                        {((selectedLayer.cropZoom ?? 1) > 1.01 ||
+                          (selectedLayer.cropRatio && selectedLayer.cropRatio !== 'original')) && (
+                          <>
+                            <label className="slider-row">
+                              <span>Geser Crop X ({Math.round((selectedLayer.cropX ?? 0) * 100)}%)</span>
+                              <input
+                                type="range"
+                                min={-1}
+                                max={1}
+                                step={0.02}
+                                value={selectedLayer.cropX ?? 0}
+                                onChange={(e) =>
+                                  onUpdateLayer(selectedLayer.id, { cropX: parseFloat(e.target.value) })
+                                }
+                              />
+                            </label>
+                            <label className="slider-row">
+                              <span>Geser Crop Y ({Math.round((selectedLayer.cropY ?? 0) * 100)}%)</span>
+                              <input
+                                type="range"
+                                min={-1}
+                                max={1}
+                                step={0.02}
+                                value={selectedLayer.cropY ?? 0}
+                                onChange={(e) =>
+                                  onUpdateLayer(selectedLayer.id, { cropY: parseFloat(e.target.value) })
+                                }
+                              />
+                            </label>
+                          </>
+                        )}
+                      </div>
+                    </>
+                  )}
+
+                  {(selectedLayer.type === 'image' ||
+                    selectedLayer.type === 'video' ||
+                    selectedLayer.type === 'visualizer') && (
+                    <div className="layer-subcard">
+                      <div className="layer-subcard-head">
+                        <span>Durasi Tampil (Timeline)</span>
+                        {(selectedLayer.startTime !== undefined || selectedLayer.endTime !== undefined) && (
+                          <button
+                            type="button"
+                            className="btn-tool-chip"
+                            onClick={() =>
+                              onUpdateLayer(selectedLayer.id, {
+                                startTime: undefined,
+                                endTime: undefined,
+                              })
+                            }
+                          >
+                            Sepanjang Video
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="duration-inputs-grid">
+                        <label className="duration-field">
+                          <span>Mulai (dtk)</span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min={0}
+                            max={duration}
+                            placeholder={clipStart.toFixed(1)}
+                            value={selectedLayer.startTime ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw === '') {
+                                onUpdateLayer(selectedLayer.id, { startTime: undefined });
+                                return;
+                              }
+                              const v = Math.max(0, parseFloat(raw));
+                              if (!Number.isNaN(v)) {
+                                onUpdateLayer(selectedLayer.id, { startTime: Number(v.toFixed(2)) });
+                              }
+                            }}
+                          />
+                        </label>
+                        <label className="duration-field">
+                          <span>Selesai (dtk)</span>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min={0}
+                            max={duration}
+                            placeholder={clipEnd.toFixed(1)}
+                            value={selectedLayer.endTime ?? ''}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw === '') {
+                                onUpdateLayer(selectedLayer.id, { endTime: undefined });
+                                return;
+                              }
+                              const v = Math.max(0, parseFloat(raw));
+                              if (!Number.isNaN(v)) {
+                                onUpdateLayer(selectedLayer.id, { endTime: Number(v.toFixed(2)) });
+                              }
+                            }}
+                          />
+                        </label>
+                      </div>
+
+                      <div className="lrc-tools-bar">
+                        <button
+                          type="button"
+                          className="btn-tool-chip is-highlight"
+                          onClick={() =>
+                            onUpdateLayer(selectedLayer.id, {
+                              startTime: Number(currentTime.toFixed(2)),
+                            })
+                          }
+                        >
+                          Mulai Disini ({formatTime(currentTime)})
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-tool-chip is-highlight"
+                          onClick={() =>
+                            onUpdateLayer(selectedLayer.id, {
+                              endTime: Number(currentTime.toFixed(2)),
+                            })
+                          }
+                        >
+                          Selesai Disini
+                        </button>
+                      </div>
+
+                      {(selectedLayer.type === 'video' ||
+                        isGifAsset(selectedLayer.assetName || selectedLayer.assetSrc)) && (
+                        <label className="slider-row">
+                          <span>Kecepatan Putar ({(selectedLayer.playbackSpeed ?? 1).toFixed(2)}x)</span>
+                          <input
+                            type="range"
+                            min={0.25}
+                            max={2.5}
+                            step={0.05}
+                            value={selectedLayer.playbackSpeed ?? 1}
+                            onChange={(e) =>
+                              onUpdateLayer(selectedLayer.id, {
+                                playbackSpeed: parseFloat(e.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                      )}
                     </div>
                   )}
 

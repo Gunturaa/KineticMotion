@@ -94,6 +94,12 @@ export function drawVideoLayer(
   isExporting: boolean
 ): void {
   const video = layer.assetSrc ? videoCache.get(layer.assetSrc) : undefined;
+  if (video) {
+    const targetRate = clamp(layer.playbackSpeed ?? 1, 0.25, 2.5);
+    if (Math.abs(video.playbackRate - targetRate) > 0.02) {
+      video.playbackRate = targetRate;
+    }
+  }
   const palette = PALETTES[settings.palette];
   const zoomMode = layer.zoomMode ?? 'beat-pump';
   const zoomStr = settings.beatZoomStrength;
@@ -108,11 +114,46 @@ export function drawVideoLayer(
     modeZoom = lerp(1.28, 1.0, lineProg) + (layer.beatReact ? metrics.beatHit * 0.1 * zoomStr : 0);
   }
 
+  const cropRatio = layer.cropRatio ?? 'original';
+  const isCircle = cropRatio === 'circle';
+  const isCustomFrame = cropRatio !== 'original';
+  const cropZoom = clamp(layer.cropZoom ?? 1, 1, 3.5);
+  const cropX = clamp(layer.cropX ?? 0, -1, 1);
+  const cropY = clamp(layer.cropY ?? 0, -1, 1);
+
+  // Frame size: full canvas when 'original', or cleanly framed aspect box when cropped
+  const minDim = Math.min(width, height);
+  let frameW = width;
+  let frameH = height;
+  if (cropRatio === '1:1' || cropRatio === 'circle') {
+    frameW = minDim * 0.72;
+    frameH = minDim * 0.72;
+  } else if (cropRatio === '4:5') {
+    frameW = minDim * 0.68;
+    frameH = frameW * (5 / 4);
+  } else if (cropRatio === '16:9') {
+    frameW = width * 0.88;
+    frameH = frameW * (9 / 16);
+  } else if (cropRatio === '9:16') {
+    frameH = height * 0.82;
+    frameW = frameH * (9 / 16);
+  }
+
   ctx.save();
   ctx.globalAlpha = clamp(layer.opacity, 0, 1);
   ctx.translate(width / 2 + layer.x * width, height / 2 + layer.y * height);
   ctx.rotate((layer.rotation * Math.PI) / 180);
   ctx.scale(layer.scale * modeZoom, layer.scale * modeZoom);
+
+  // Clip to frame when cropped or inner-zoomed
+  ctx.save();
+  ctx.beginPath();
+  if (isCircle) {
+    ctx.arc(0, 0, Math.min(frameW, frameH) / 2, 0, Math.PI * 2);
+  } else {
+    ctx.rect(-frameW / 2, -frameH / 2, frameW, frameH);
+  }
+  ctx.clip();
 
   const blurPx = layer.videoBlur ?? 0;
   if (blurPx > 0) {
@@ -120,13 +161,17 @@ export function drawVideoLayer(
   }
 
   if (video && video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
-    const scale = Math.max(width / video.videoWidth, height / video.videoHeight);
-    const dw = video.videoWidth * scale;
-    const dh = video.videoHeight * scale;
-    ctx.drawImage(video, -dw / 2, -dh / 2, dw, dh);
+    const coverScale = Math.max(frameW / video.videoWidth, frameH / video.videoHeight) * cropZoom;
+    const dw = video.videoWidth * coverScale;
+    const dh = video.videoHeight * coverScale;
+    const maxPanX = Math.max(0, (dw - frameW) / 2);
+    const maxPanY = Math.max(0, (dh - frameH) / 2);
+    const ox = cropX * maxPanX;
+    const oy = cropY * maxPanY;
+    ctx.drawImage(video, -dw / 2 - ox, -dh / 2 - oy, dw, dh);
   } else {
     ctx.fillStyle = '#141418';
-    ctx.fillRect(-width / 2, -height / 2, width, height);
+    ctx.fillRect(-frameW / 2, -frameH / 2, frameW, frameH);
   }
 
   ctx.filter = 'none';
@@ -135,14 +180,33 @@ export function drawVideoLayer(
   const dim = clamp(layer.videoDim ?? 0.35, 0, 0.9);
   if (dim > 0) {
     ctx.fillStyle = `rgba(0, 0, 0, ${dim.toFixed(2)})`;
-    ctx.fillRect(-width, -height, width * 2, height * 2);
+    ctx.fillRect(-frameW, -frameH, frameW * 2, frameH * 2);
+  }
+  ctx.restore();
+
+  if (isCustomFrame) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = 3;
+    if (isCircle) {
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(frameW, frameH) / 2, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(-frameW / 2, -frameH / 2, frameW, frameH);
+    }
   }
 
   if (isSelected && !isExporting) {
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 4;
     ctx.setLineDash([12, 8]);
-    ctx.strokeRect(-width * 0.45, -height * 0.45, width * 0.9, height * 0.9);
+    if (isCircle) {
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(frameW, frameH) / 2 + 10, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(-frameW * 0.48, -frameH * 0.48, frameW * 0.96, frameH * 0.96);
+    }
     ctx.setLineDash([]);
   }
 

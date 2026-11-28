@@ -6,6 +6,7 @@ import { LyricEditor } from './components/LyricEditor';
 import { ClipMode, StageCanvas } from './components/StageCanvas';
 import { AudioEngine, decodeAudioWaveform } from './engine/audio';
 import { transcodeInBrowser } from './engine/ffmpegWasm';
+import { decodeAnimatedGif, DecodedGif, isGifAsset } from './engine/gifDecoder';
 import { renderFrame } from './engine/renderer';
 import {
   guessTrackFromFilename,
@@ -157,6 +158,8 @@ export const App: React.FC = () => {
   const projectFileRef = useRef<HTMLInputElement>(null);
   const audioEngineRef = useRef<AudioEngine>(new AudioEngine());
   const imageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const gifCacheRef = useRef<Map<string, DecodedGif>>(new Map());
+  const gifDecodingRef = useRef<Set<string>>(new Set());
   const videoCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map());
 
   const timeRef = useRef(currentTime);
@@ -211,13 +214,30 @@ export const App: React.FC = () => {
     return () => window.clearTimeout(timer);
   }, [layers, lyrics, settings]);
 
-  // Preload image & video layer sources into caches
+  // Preload image, animated GIF & video layer sources into caches
   useEffect(() => {
     for (const layer of layers) {
-      if (layer.type === 'image' && layer.assetSrc && !imageCacheRef.current.has(layer.assetSrc)) {
-        const img = new Image();
-        img.src = layer.assetSrc;
-        imageCacheRef.current.set(layer.assetSrc, img);
+      if (layer.type === 'image' && layer.assetSrc) {
+        if (!imageCacheRef.current.has(layer.assetSrc)) {
+          const img = new Image();
+          img.src = layer.assetSrc;
+          imageCacheRef.current.set(layer.assetSrc, img);
+        }
+        if (
+          isGifAsset(layer.assetName || layer.assetSrc) &&
+          !gifCacheRef.current.has(layer.assetSrc) &&
+          !gifDecodingRef.current.has(layer.assetSrc)
+        ) {
+          const srcUrl = layer.assetSrc;
+          gifDecodingRef.current.add(srcUrl);
+          decodeAnimatedGif(srcUrl)
+            .then((decoded) => {
+              if (decoded) gifCacheRef.current.set(srcUrl, decoded);
+            })
+            .finally(() => {
+              gifDecodingRef.current.delete(srcUrl);
+            });
+        }
       }
       if (layer.type === 'video' && layer.assetSrc && !videoCacheRef.current.has(layer.assetSrc)) {
         const vid = document.createElement('video');
@@ -423,6 +443,16 @@ export const App: React.FC = () => {
       const img = new Image();
       img.src = url;
       imageCacheRef.current.set(url, img);
+      if (isGifAsset(file.name, file.type)) {
+        gifDecodingRef.current.add(url);
+        decodeAnimatedGif(file)
+          .then((decoded) => {
+            if (decoded) gifCacheRef.current.set(url, decoded);
+          })
+          .finally(() => {
+            gifDecodingRef.current.delete(url);
+          });
+      }
     }
 
     setLayers((prev) =>
@@ -460,6 +490,16 @@ export const App: React.FC = () => {
       const img = new Image();
       img.src = url;
       imageCacheRef.current.set(url, img);
+      if (isGifAsset(file.name, file.type)) {
+        gifDecodingRef.current.add(url);
+        decodeAnimatedGif(file)
+          .then((decoded) => {
+            if (decoded) gifCacheRef.current.set(url, decoded);
+          })
+          .finally(() => {
+            gifDecodingRef.current.delete(url);
+          });
+      }
     }
 
     const newId = `${isVideo ? 'vid' : 'img'}-${Date.now()}`;
@@ -617,8 +657,17 @@ export const App: React.FC = () => {
       if (audioRef.current && audioUrl) {
         audioRef.current.currentTime = clamped;
       }
+      for (const layer of layers) {
+        if (layer.type === 'video' && layer.assetSrc) {
+          const vid = videoCacheRef.current.get(layer.assetSrc);
+          if (vid && Number.isFinite(vid.duration) && vid.duration > 0) {
+            const localT = Math.max(0, clamped - (layer.startTime ?? 0)) * (layer.playbackSpeed ?? 1);
+            vid.currentTime = localT % vid.duration;
+          }
+        }
+      }
     },
-    [audioUrl, duration]
+    [audioUrl, duration, layers]
   );
 
   const handleTogglePlay = useCallback(async () => {
@@ -822,6 +871,7 @@ export const App: React.FC = () => {
             settings,
             metrics,
             imageCache: imageCacheRef.current,
+            gifCache: gifCacheRef.current,
             videoCache: videoCacheRef.current,
             selectedLayerId,
             isExporting,
@@ -1215,6 +1265,10 @@ export const App: React.FC = () => {
           settings={settings}
           layers={layers}
           selectedLayerId={selectedLayerId}
+          currentTime={currentTime}
+          clipStart={clipStart}
+          clipEnd={clipEnd}
+          duration={duration}
           isExporting={isExporting}
           exportStatusText={exportStatusText}
           exportProgress={exportProgress}

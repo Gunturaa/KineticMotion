@@ -35,6 +35,8 @@ export type LayerType = 'background' | 'image' | 'video' | 'visualizer' | 'lyric
 
 export type ImageZoomMode = 'beat-pump' | 'zoom-in' | 'zoom-out' | 'static';
 
+export type MediaCropRatio = 'original' | '1:1' | '4:5' | '16:9' | '9:16' | 'circle';
+
 export type VisualizerStyle = 'bars' | 'wave' | 'ring';
 
 export type BeatMode = 'audio' | 'bpm' | 'none';
@@ -74,6 +76,14 @@ export interface LayerItem {
   beatReact: boolean;
   zoomMode?: ImageZoomMode;
   polaroidFrame?: boolean;
+  // Crop, inner zoom & timing options (Image, GIF, Video, Visualizer)
+  cropRatio?: MediaCropRatio;
+  cropZoom?: number; // 1.0 .. 3.0 inner zoom inside crop frame
+  cropX?: number; // -1 .. 1 horizontal pan inside crop
+  cropY?: number; // -1 .. 1 vertical pan inside crop
+  startTime?: number; // optional timeline start in seconds
+  endTime?: number; // optional timeline end in seconds
+  playbackSpeed?: number; // 0.25 .. 2.5 speed multiplier for GIF & Video
   // Video layer options
   videoBlur?: number; // 0..16 px
   videoDim?: number; // 0..0.85 dark overlay

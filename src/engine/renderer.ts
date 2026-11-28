@@ -3,6 +3,7 @@ import {
   LayerItem,
   LyricLine,
   LyricWordTiming,
+  MediaCropRatio,
   PALETTES,
   ProjectSettings,
   StylePresetId,
@@ -19,6 +20,7 @@ import {
   parseEmphasisWords,
   stripEmphasisMarkers,
 } from './fx';
+import { DecodedGif, getGifFrameAtTime } from './gifDecoder';
 
 export interface RenderFrameInput {
   ctx: CanvasRenderingContext2D;
@@ -31,6 +33,7 @@ export interface RenderFrameInput {
   settings: ProjectSettings;
   metrics: AudioMetrics;
   imageCache: Map<string, HTMLImageElement>;
+  gifCache?: Map<string, DecodedGif>;
   videoCache: Map<string, HTMLVideoElement>;
   selectedLayerId?: string | null;
   isExporting?: boolean;
@@ -262,6 +265,65 @@ function drawStarburst(
   ctx.restore();
 }
 
+function computeFramedBox(
+  baseSize: number,
+  srcAspect: number,
+  cropRatio: MediaCropRatio | undefined
+): { drawW: number; drawH: number } {
+  switch (cropRatio) {
+    case '1:1':
+    case 'circle':
+      return { drawW: baseSize, drawH: baseSize };
+    case '4:5':
+      return { drawW: baseSize * 0.88, drawH: baseSize * 0.88 * (5 / 4) };
+    case '16:9':
+      return { drawW: baseSize * 1.18, drawH: baseSize * 1.18 * (9 / 16) };
+    case '9:16':
+      return { drawW: baseSize * 1.18 * (9 / 16), drawH: baseSize * 1.18 };
+    default:
+      if (srcAspect >= 1) {
+        return { drawW: baseSize, drawH: baseSize / Math.max(0.1, srcAspect) };
+      }
+      return { drawW: baseSize * srcAspect, drawH: baseSize };
+  }
+}
+
+function drawCroppedMedia(
+  ctx: CanvasRenderingContext2D,
+  source: CanvasImageSource,
+  srcW: number,
+  srcH: number,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  cropZoom: number,
+  cropX: number,
+  cropY: number,
+  isCircle: boolean
+): void {
+  ctx.save();
+  ctx.beginPath();
+  if (isCircle) {
+    ctx.arc(dx + dw / 2, dy + dh / 2, Math.min(dw, dh) / 2, 0, Math.PI * 2);
+  } else {
+    ctx.rect(dx, dy, dw, dh);
+  }
+  ctx.clip();
+
+  const safeZoom = clamp(cropZoom || 1, 1, 3.5);
+  const coverScale = Math.max(dw / Math.max(1, srcW), dh / Math.max(1, srcH)) * safeZoom;
+  const rw = srcW * coverScale;
+  const rh = srcH * coverScale;
+  const maxPanX = Math.max(0, (rw - dw) / 2);
+  const maxPanY = Math.max(0, (rh - dh) / 2);
+  const ox = clamp(cropX || 0, -1, 1) * maxPanX;
+  const oy = clamp(cropY || 0, -1, 1) * maxPanY;
+
+  ctx.drawImage(source, dx + (dw - rw) / 2 - ox, dy + (dh - rh) / 2 - oy, rw, rh);
+  ctx.restore();
+}
+
 function drawImageLayer(
   ctx: CanvasRenderingContext2D,
   layer: LayerItem,
@@ -271,9 +333,25 @@ function drawImageLayer(
   lineDuration: number,
   isSelected: boolean
 ) {
-  const { width, height, settings, metrics, imageCache } = input;
+  const { width, height, settings, metrics, imageCache, gifCache } = input;
   const palette = PALETTES[settings.palette];
+  const gif = layer.assetSrc ? gifCache?.get(layer.assetSrc) : undefined;
+  const gifElapsed = Math.max(0, input.time - (layer.startTime ?? 0));
+  const gifFrame = gif ? getGifFrameAtTime(gif, gifElapsed, layer.playbackSpeed ?? 1) : null;
   const img = layer.assetSrc ? imageCache.get(layer.assetSrc) : undefined;
+  const hasDrawable = Boolean(
+    (gifFrame && gifFrame.width > 0 && gifFrame.height > 0) ||
+      (img && img.complete && img.naturalWidth > 0)
+  );
+  const drawableSource: CanvasImageSource | null =
+    gifFrame && gifFrame.width > 0
+      ? gifFrame
+      : img && img.complete && img.naturalWidth > 0
+        ? img
+        : null;
+  const srcW = gifFrame && gifFrame.width > 0 ? gifFrame.width : img?.naturalWidth ?? 1;
+  const srcH = gifFrame && gifFrame.height > 0 ? gifFrame.height : img?.naturalHeight ?? 1;
+
   const seed = (layer.seed ?? 1) + Math.max(0, activeIdx) * 5;
 
   const zoomMode = layer.zoomMode ?? 'beat-pump';
@@ -289,20 +367,17 @@ function drawImageLayer(
   let beatTilt = 0;
 
   if (zoomMode === 'beat-pump') {
-    // Alternates Zoom-IN on even beats and Zoom-OUT dip on odd beats, driven by BPM + audio bass
     const beatPunch = metrics.beatHit * 0.26 * zoomStr;
     const altSwing = metrics.beatSigned * metrics.beatHit * 0.14 * zoomStr;
     const bassLift = layer.beatReact ? metrics.bass * 0.14 * settings.audioReactivity : 0;
     modeZoom = Math.max(0.55, 1.0 + beatPunch + altSwing + bassLift);
     beatTilt = metrics.beatSigned * metrics.beatHit * 0.075 * zoomStr;
   } else if (zoomMode === 'zoom-in') {
-    // Continuous push-in from 0.84 -> 1.30 + punchy kick on every beat
     const continuous = lerp(0.86, 1.0 + 0.34 * Math.max(0.5, zoomStr), lineProg);
     const kick = layer.beatReact ? metrics.beatHit * 0.2 * zoomStr : 0;
     modeZoom = continuous + kick;
     beatTilt = metrics.beatSigned * metrics.beatHit * 0.04 * zoomStr;
   } else if (zoomMode === 'zoom-out') {
-    // Starts zoomed in (1.42) and pulls back smoothly to 0.88 + beat kick
     const continuous = lerp(1.0 + 0.42 * Math.max(0.5, zoomStr), 0.88, easeOutExpo(lineProg * 0.85 + 0.15));
     const kick = layer.beatReact ? metrics.beatHit * 0.18 * zoomStr : 0;
     modeZoom = continuous + kick;
@@ -318,7 +393,6 @@ function drawImageLayer(
       : Math.sin(input.time * 1.1 + seed) * width * 0.012 * settings.motionIntensity;
   const driftY = Math.cos(input.time * 0.9 + seed) * height * 0.01 * settings.motionIntensity;
 
-  // Beat micro-shake offset
   const shakeAmt = layer.beatReact && zoomMode !== 'static' ? metrics.beatHit * 14 * zoomStr : 0;
   const shakeX = (hash(metrics.beatCount * 13 + seed) - 0.5) * shakeAmt;
   const shakeY = (hash(metrics.beatCount * 29 + seed) - 0.5) * shakeAmt;
@@ -328,28 +402,20 @@ function drawImageLayer(
   const baseSize = Math.min(width, height) * 0.46 * layer.scale * finalZoom;
 
   const floatRot = Math.sin(input.time * 1.4 + seed) * 0.03 * settings.motionIntensity;
+  const isCircle = layer.cropRatio === 'circle';
+  const cropZoom = layer.cropZoom ?? 1;
+  const cropX = layer.cropX ?? 0;
+  const cropY = layer.cropY ?? 0;
 
   ctx.save();
   ctx.globalAlpha = clamp(layer.opacity, 0, 1);
   ctx.translate(cx, cy);
   ctx.rotate((layer.rotation * Math.PI) / 180 + floatRot + beatTilt);
 
-  let drawW = baseSize;
-  let drawH = baseSize;
+  const srcAspect = hasDrawable ? srcW / Math.max(1, srcH) : 1;
+  const { drawW, drawH } = computeFramedBox(baseSize, srcAspect, layer.cropRatio);
 
-  if (img && img.complete && img.naturalWidth > 0) {
-    const aspect = img.naturalWidth / img.naturalHeight;
-    if (aspect >= 1) {
-      drawW = baseSize;
-      drawH = baseSize / aspect;
-    } else {
-      drawH = baseSize;
-      drawW = baseSize * aspect;
-    }
-  }
-
-  if (layer.polaroidFrame || settings.preset === 'polaroid-cinema') {
-    // Crisp Polaroid frame (like Penjaga Hati reference)
+  if ((layer.polaroidFrame || settings.preset === 'polaroid-cinema') && !isCircle) {
     const pad = Math.round(baseSize * 0.065);
     const chin = Math.round(baseSize * 0.22);
     const frameW = drawW + pad * 2;
@@ -363,8 +429,21 @@ function drawImageLayer(
     ctx.fillRect(-frameW / 2, -frameH / 2, frameW, frameH);
     ctx.restore();
 
-    if (img && img.complete && img.naturalWidth > 0) {
-      ctx.drawImage(img, -drawW / 2, -frameH / 2 + pad, drawW, drawH);
+    if (drawableSource) {
+      drawCroppedMedia(
+        ctx,
+        drawableSource,
+        srcW,
+        srcH,
+        -drawW / 2,
+        -frameH / 2 + pad,
+        drawW,
+        drawH,
+        cropZoom,
+        cropX,
+        cropY,
+        false
+      );
     } else {
       ctx.fillStyle = '#CBD5E1';
       ctx.fillRect(-drawW / 2, -frameH / 2 + pad, drawW, drawH);
@@ -373,15 +452,40 @@ function drawImageLayer(
     if (settings.longShadow && settings.preset !== 'swiss-kinetic') {
       ctx.fillStyle = 'rgba(0, 0, 0, 0.26)';
       for (let s = 1; s <= 14; s++) {
-        ctx.fillRect(-drawW / 2 + s * 4, -drawH / 2 + s * 5, drawW, drawH);
+        if (isCircle) {
+          ctx.beginPath();
+          ctx.arc(s * 4, s * 5, Math.min(drawW, drawH) / 2, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillRect(-drawW / 2 + s * 4, -drawH / 2 + s * 5, drawW, drawH);
+        }
       }
     }
 
-    if (img && img.complete && img.naturalWidth > 0) {
-      ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
+    if (drawableSource) {
+      drawCroppedMedia(
+        ctx,
+        drawableSource,
+        srcW,
+        srcH,
+        -drawW / 2,
+        -drawH / 2,
+        drawW,
+        drawH,
+        cropZoom,
+        cropX,
+        cropY,
+        isCircle
+      );
     } else {
       ctx.fillStyle = palette.bgDark;
-      ctx.fillRect(-drawW / 2, -drawH / 2, drawW, drawH);
+      if (isCircle) {
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(drawW, drawH) / 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillRect(-drawW / 2, -drawH / 2, drawW, drawH);
+      }
       ctx.fillStyle = palette.accent;
       ctx.beginPath();
       ctx.arc(0, 0, Math.min(drawW, drawH) * 0.28, 0, Math.PI * 2);
@@ -390,14 +494,26 @@ function drawImageLayer(
 
     ctx.strokeStyle = palette.bgLight;
     ctx.lineWidth = 4;
-    ctx.strokeRect(-drawW / 2, -drawH / 2, drawW, drawH);
+    if (isCircle) {
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(drawW, drawH) / 2, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(-drawW / 2, -drawH / 2, drawW, drawH);
+    }
   }
 
   if (isSelected && !input.isExporting) {
     ctx.strokeStyle = palette.accent;
     ctx.lineWidth = 4;
     ctx.setLineDash([12, 8]);
-    ctx.strokeRect(-drawW / 2 - 12, -drawH / 2 - 12, drawW + 24, drawH + 24);
+    if (isCircle) {
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(drawW, drawH) / 2 + 12, 0, Math.PI * 2);
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(-drawW / 2 - 12, -drawH / 2 - 12, drawW + 24, drawH + 24);
+    }
     ctx.setLineDash([]);
   }
 
@@ -1612,27 +1728,39 @@ function renderSpotifyLyrics(
   lineElapsed: number,
   lineDuration: number
 ) {
-  const { ctx, width, height, time, duration, lyrics, layers, settings, metrics, imageCache } = input;
+  const { ctx, width, height, time, duration, lyrics, layers, settings, metrics, imageCache, gifCache } = input;
   const isPortrait = height >= width;
   const spotifyGreen = '#1DB954';
 
-  // Find cover artwork from the Spotify cover layer or first visible image layer
+  // Find cover artwork from the Spotify cover layer or first visible image layer (supports animated GIF too)
   const coverLayer =
     layers.find((l) => l.id === 'img-spotify-cover' && l.visible) ??
     layers.find((l) => l.type === 'image' && l.visible);
+  const coverGif = coverLayer?.assetSrc ? gifCache?.get(coverLayer.assetSrc) : undefined;
+  const coverGifFrame = coverGif
+    ? getGifFrameAtTime(coverGif, Math.max(0, time - (coverLayer?.startTime ?? 0)), coverLayer?.playbackSpeed ?? 1)
+    : null;
   const coverImg = coverLayer?.assetSrc ? imageCache.get(coverLayer.assetSrc) : undefined;
+  const coverDrawable: CanvasImageSource | null =
+    coverGifFrame && coverGifFrame.width > 0
+      ? coverGifFrame
+      : coverImg && coverImg.complete && coverImg.naturalWidth > 0
+        ? coverImg
+        : null;
+  const coverSrcW = coverGifFrame && coverGifFrame.width > 0 ? coverGifFrame.width : coverImg?.naturalWidth ?? 0;
+  const coverSrcH = coverGifFrame && coverGifFrame.height > 0 ? coverGifFrame.height : coverImg?.naturalHeight ?? 0;
 
   // Ambient blurred album backdrop
   ctx.save();
   ctx.fillStyle = '#121214';
   ctx.fillRect(0, 0, width, height);
-  if (coverImg && coverImg.complete && coverImg.naturalWidth > 0) {
+  if (coverDrawable && coverSrcW > 0 && coverSrcH > 0) {
     ctx.globalAlpha = 0.34;
     ctx.filter = 'blur(64px)';
-    const bgScale = Math.max(width / coverImg.naturalWidth, height / coverImg.naturalHeight) * 1.25;
-    const bw = coverImg.naturalWidth * bgScale;
-    const bh = coverImg.naturalHeight * bgScale;
-    ctx.drawImage(coverImg, (width - bw) / 2, (height - bh) / 2, bw, bh);
+    const bgScale = Math.max(width / coverSrcW, height / coverSrcH) * 1.25;
+    const bw = coverSrcW * bgScale;
+    const bh = coverSrcH * bgScale;
+    ctx.drawImage(coverDrawable, (width - bw) / 2, (height - bh) / 2, bw, bh);
     ctx.filter = 'none';
   }
   const grad = ctx.createLinearGradient(0, 0, 0, height);
@@ -1808,20 +1936,21 @@ function renderSpotifyLyrics(
   ctx.save();
   drawRoundedRect(ctx, coverX, playerTopY, coverSize, coverSize, 18);
   ctx.clip();
-  if (coverImg && coverImg.complete && coverImg.naturalWidth > 0) {
-    const aspect = coverImg.naturalWidth / coverImg.naturalHeight;
-    let sw = coverImg.naturalWidth;
-    let sh = coverImg.naturalHeight;
-    let sx = 0;
-    let sy = 0;
-    if (aspect > 1) {
-      sw = sh;
-      sx = (coverImg.naturalWidth - sw) / 2;
-    } else {
-      sh = sw;
-      sy = (coverImg.naturalHeight - sh) / 2;
-    }
-    ctx.drawImage(coverImg, sx, sy, sw, sh, coverX, playerTopY, coverSize, coverSize);
+  if (coverDrawable && coverSrcW > 0 && coverSrcH > 0) {
+    drawCroppedMedia(
+      ctx,
+      coverDrawable,
+      coverSrcW,
+      coverSrcH,
+      coverX,
+      playerTopY,
+      coverSize,
+      coverSize,
+      coverLayer?.cropZoom ?? 1,
+      coverLayer?.cropX ?? 0,
+      coverLayer?.cropY ?? 0,
+      false
+    );
   } else {
     ctx.fillStyle = '#18181B';
     ctx.fillRect(coverX, playerTopY, coverSize, coverSize);
@@ -2291,6 +2420,12 @@ export function renderFrame(input: RenderFrameInput): void {
 
     if (layer.type === 'hud') {
       continue;
+    }
+
+    // Respect optional per-layer timeline duration (startTime / endTime)
+    if (layer.type === 'image' || layer.type === 'video' || layer.type === 'visualizer') {
+      if (layer.startTime !== undefined && time < layer.startTime) continue;
+      if (layer.endTime !== undefined && time > layer.endTime) continue;
     }
 
     ctx.save();
