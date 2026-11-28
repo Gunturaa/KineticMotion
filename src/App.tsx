@@ -146,13 +146,13 @@ function resolveRouteFromPathname(pathname: string): SaasRoute {
   return '/';
 }
 
-const THEME_STORAGE_KEY = 'kinetic_saas_theme_v1';
+const THEME_STORAGE_KEY = 'kinetic_saas_theme_v2';
 
 function readInitialTheme(): SaasTheme {
-  if (typeof window === 'undefined') return 'light';
+  if (typeof window === 'undefined') return 'dark';
   const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
   if (stored === 'dark' || stored === 'light') return stored;
-  return 'light';
+  return 'dark';
 }
 
 export const App: React.FC = () => {

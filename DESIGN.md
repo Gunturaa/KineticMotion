@@ -22,16 +22,17 @@
 - Deliberate Accent (Button / Text): `#C42912` (White text 5.72:1) / `#B8250F` (5.68:1 on `#F5F2EB`)
 - Free Status: `#146635` (6.30:1 on `#F5F2EB`)
 
-### Dark Mode (Broadcast Studio Ink)
-- Background: `#0C0C0E`
-- Surface: `#141418`
-- Card / Sheet: `#1A1A20`
-- Primary Ink: `#F4F2EC` (17.46:1 on `#0C0C0E`)
-- Secondary Ink: `#A8A49B` (7.86:1 on `#0C0C0E`, 6.97:1 on `#1A1A20`)
-- Hairline Divider: `#2A2A34`
-- Interactive Control Border: `#747484` (3.77:1 on `#1A1A20`)
-- Deliberate Accent (Button / Text): `#C42912` (White text 5.72:1) / `#FF6B52` (6.96:1 on `#0C0C0E`)
-- Free Status: `#4ADE80` (11.22:1 on `#0C0C0E`)
+### Dark Mode Default (Obsidian Ember, Reference Dark Gradients #04 & #13)
+- Background: `#08080A` (deep obsidian)
+- Surface: `#0F0F14`
+- Card / Sheet: `#121217`
+- Primary Ink: `#F5F4F0` (18.18:1 on `#08080A`)
+- Secondary Ink: `#A3A1AD` (7.87:1 on `#08080A`, 7.34:1 on `#121217`)
+- Hairline Divider: `#22222C`
+- Interactive Control Border: `#68687A` (3.50:1+ WCAG 1.4.11)
+- Deliberate Accent (Ember Gradient CTA / Text): `#C92D14` -> `#B8420E` (White text 5.43:1 / 5.49:1) / `#FF7852` (7.68:1 on `#08080A`)
+- Focal Gradient Purpose (R-01): Restrained vermilion-to-amber bottom-horizon glow derived from user-supplied dark gradient reference swatches #04 and #13, strictly scoped to the Hero Live Stage, Flagship Stage, and Closing CTA surface so body text always sits over high-contrast obsidian.
+- Free Status: `#4ADE80` (11.48:1 on `#08080A`)
 
 ## Typography (Clean & Restrained)
 - **Headlines, Brand Wordmark & Body:** `Plus Jakarta Sans` (400/500/600/700/800) with disciplined negative tracking (`-0.03em`) on headings for clean Indonesian legibility without flashy mixed-display gimmicks.

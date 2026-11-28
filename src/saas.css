@@ -136,22 +136,22 @@
   --s-shadow-lift: 0 10px 28px rgba(20, 19, 17, 0.08);
 }
 
-/* Theme Tokens — Dark (Broadcast Studio Ink) */
+/* Theme Tokens — Dark (Obsidian Ember, inspired by reference Dark Gradients #04 & #13) */
 .saas-page-shell[data-theme='dark'] {
-  --s-bg: #0c0c0e;
-  --s-surface: #141418;
-  --s-card: #1a1a20;
-  --s-ink: #f4f2ec;
-  --s-ink-muted: #a8a49b;
-  --s-divider: #2a2a34;
-  --s-border-ui: #747484;
-  --s-accent-fill: #c42912;
-  --s-accent-hover: #df3319;
-  --s-accent-ink: #ff6b52;
+  --s-bg: #08080a;
+  --s-surface: #0f0f14;
+  --s-card: #121217;
+  --s-ink: #f5f4f0;
+  --s-ink-muted: #a3a1ad;
+  --s-divider: #22222c;
+  --s-border-ui: #68687a;
+  --s-accent-fill: #c92d14;
+  --s-accent-hover: #df3a1c;
+  --s-accent-ink: #ff7852;
   --s-free-ink: #4ade80;
-  --s-nav-bg: rgba(12, 12, 14, 0.94);
-  --s-stage-bg: #060608;
-  --s-shadow-lift: 0 14px 36px rgba(0, 0, 0, 0.45);
+  --s-nav-bg: rgba(8, 8, 10, 0.90);
+  --s-stage-bg: #08080b;
+  --s-shadow-lift: 0 20px 50px rgba(0, 0, 0, 0.65);
 }
 
 .saas-page-shell {
@@ -213,9 +213,19 @@
   color: #ffffff;
 }
 
+.saas-page-shell[data-theme='dark'] .saas-btn-primary {
+  background: linear-gradient(135deg, #c92d14 0%, #b8420e 100%);
+  border-color: #d93f1a;
+}
+
 .saas-btn-primary:hover {
   background: var(--s-accent-hover);
   border-color: var(--s-accent-hover);
+}
+
+.saas-page-shell[data-theme='dark'] .saas-btn-primary:hover {
+  background: linear-gradient(135deg, #dd361a 0%, #cc4d14 100%);
+  border-color: #f05528;
 }
 
 .saas-btn-primary:active {
@@ -629,6 +639,13 @@
   padding: 14px;
 }
 
+/* Deliberate focal ember horizon gradient (Reference Swatches #04 & #13) strictly on canvas stage */
+.saas-page-shell[data-theme='dark'] .saas-preview-stage {
+  background:
+    radial-gradient(88% 58% at 50% 108%, rgba(224, 52, 26, 0.36) 0%, rgba(245, 146, 36, 0.16) 44%, rgba(8, 8, 10, 0) 78%),
+    #0b0b0f;
+}
+
 .tpl-preview-canvas {
   display: block;
   max-width: 100%;
@@ -825,6 +842,12 @@
   border-bottom: 1px solid var(--s-divider);
 }
 
+.saas-page-shell[data-theme='dark'] .saas-flagship-stage {
+  background:
+    radial-gradient(85% 52% at 50% 108%, rgba(224, 52, 26, 0.28) 0%, rgba(245, 146, 36, 0.12) 45%, rgba(8, 8, 10, 0) 78%),
+    #0b0b0f;
+}
+
 .saas-flagship-body {
   padding: 20px;
   display: flex;
@@ -962,6 +985,12 @@
   justify-content: space-between;
   gap: 24px;
   flex-wrap: wrap;
+}
+
+.saas-page-shell[data-theme='dark'] .saas-closing-strip {
+  background:
+    radial-gradient(56% 95% at 92% 112%, rgba(224, 52, 26, 0.24) 0%, rgba(245, 146, 36, 0.10) 48%, rgba(18, 18, 23, 0) 80%),
+    var(--s-card);
 }
 
 .saas-closing-copy {
