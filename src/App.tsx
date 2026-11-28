@@ -3,6 +3,10 @@ import type { User } from '@supabase/supabase-js';
 import { CloudModal } from './components/CloudModal';
 import { InspectorPanel } from './components/InspectorPanel';
 import { LyricEditor } from './components/LyricEditor';
+import { DashboardPage } from './components/saas/DashboardPage';
+import { LandingPage } from './components/saas/LandingPage';
+import type { SaasRoute } from './components/saas/TemplatePreviewCanvas';
+import { TemplatesPage } from './components/saas/TemplatesPage';
 import { ClipMode, StageCanvas } from './components/StageCanvas';
 import { AudioEngine, decodeAudioWaveform } from './engine/audio';
 import { transcodeInBrowser } from './engine/ffmpegWasm';
@@ -101,8 +105,19 @@ function pickBestRecordingMime(
   return { mimeType: undefined, ext: 'mp4' };
 }
 
+function resolveRouteFromPathname(pathname: string): SaasRoute {
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/templates') return '/templates';
+  if (clean === '/dashboard') return '/dashboard';
+  if (clean === '/editor') return '/editor';
+  return '/';
+}
+
 export const App: React.FC = () => {
   const savedBoot = useMemo(() => loadProjectFromLocalStorage(), []);
+  const [route, setRoute] = useState<SaasRoute>(() =>
+    typeof window !== 'undefined' ? resolveRouteFromPathname(window.location.pathname) : '/'
+  );
 
   const [lyrics, setLyrics] = useState<LyricLine[]>(() => savedBoot?.lyrics ?? SAMPLE_LYRICS);
   const [settings, setSettings] = useState<ProjectSettings>(
@@ -168,6 +183,40 @@ export const App: React.FC = () => {
 
   timeRef.current = currentTime;
   playingRef.current = isPlaying;
+
+  const navigate = useCallback((nextRoute: SaasRoute, query = '') => {
+    if (nextRoute !== '/editor') {
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      playingRef.current = false;
+      setIsPlaying(false);
+    }
+    const targetUrl = query ? `${nextRoute}${query}` : nextRoute;
+    if (typeof window !== 'undefined' && `${window.location.pathname}${window.location.search}` !== targetUrl) {
+      window.history.pushState({}, '', targetUrl);
+    }
+    setRoute(nextRoute);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = resolveRouteFromPathname(window.location.pathname);
+      if (next !== '/editor') {
+        if (audioRef.current && !audioRef.current.paused) {
+          audioRef.current.pause();
+        }
+        playingRef.current = false;
+        setIsPlaying(false);
+      }
+      setRoute(next);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   // Subscribe to Supabase Auth session state
   useEffect(() => {
@@ -631,7 +680,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleApplyTemplate = (tpl: MotionTemplate) => {
+  const handleApplyTemplate = useCallback((tpl: MotionTemplate) => {
     setSettings((prev) => ({
       ...prev,
       templateId: tpl.id,
@@ -648,29 +697,54 @@ export const App: React.FC = () => {
       longShadow: tpl.longShadow,
     }));
     // Preserve any user-uploaded custom background (Video / GIF / PNG / JPG) across template switches
-    const prevBg = layers.find((l) => l.type === 'background' && Boolean(l.assetSrc));
-    const cloned = cloneTemplateLayers(tpl.layers)
-      .filter((l) => l.type !== 'hud')
-      .map((l) =>
-        l.type === 'background' && prevBg
-          ? {
-              ...l,
-              bgMediaType: prevBg.bgMediaType,
-              assetSrc: prevBg.assetSrc,
-              assetName: prevBg.assetName,
-              videoBlur: prevBg.videoBlur,
-              videoDim: prevBg.videoDim,
-              cropZoom: prevBg.cropZoom,
-              cropX: prevBg.cropX,
-              cropY: prevBg.cropY,
-              playbackSpeed: prevBg.playbackSpeed,
-              beatReact: prevBg.beatReact,
-            }
-          : l
-      );
-    setLayers(cloned);
-    setSelectedLayerId(cloned.find((l) => l.type === 'image')?.id ?? cloned[0]?.id ?? null);
-  };
+    setLayers((prevLayers) => {
+      const prevBg = prevLayers.find((l) => l.type === 'background' && Boolean(l.assetSrc));
+      const cloned = cloneTemplateLayers(tpl.layers)
+        .filter((l) => l.type !== 'hud')
+        .map((l) =>
+          l.type === 'background' && prevBg
+            ? {
+                ...l,
+                bgMediaType: prevBg.bgMediaType,
+                assetSrc: prevBg.assetSrc,
+                assetName: prevBg.assetName,
+                videoBlur: prevBg.videoBlur,
+                videoDim: prevBg.videoDim,
+                cropZoom: prevBg.cropZoom,
+                cropX: prevBg.cropX,
+                cropY: prevBg.cropY,
+                playbackSpeed: prevBg.playbackSpeed,
+                beatReact: prevBg.beatReact,
+              }
+            : l
+        );
+      setSelectedLayerId(cloned.find((l) => l.type === 'image')?.id ?? cloned[0]?.id ?? null);
+      return cloned;
+    });
+  }, []);
+
+  // Apply ?template=<id> when landing directly on /editor?template=...
+  const appliedQueryTemplateRef = useRef(false);
+  useEffect(() => {
+    if (appliedQueryTemplateRef.current || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tplId = params.get('template');
+    if (tplId) {
+      const found = MOTION_TEMPLATES.find((t) => t.id === tplId);
+      if (found) {
+        appliedQueryTemplateRef.current = true;
+        handleApplyTemplate(found);
+      }
+    }
+  }, [handleApplyTemplate]);
+
+  const handleUseTemplateFromSaas = useCallback(
+    (tpl: MotionTemplate) => {
+      handleApplyTemplate(tpl);
+      navigate('/editor', `?template=${encodeURIComponent(tpl.id)}`);
+    },
+    [handleApplyTemplate, navigate]
+  );
 
   const handleUpdateLayer = useCallback((id: string, patch: Partial<LayerItem>) => {
     setLayers((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
@@ -845,6 +919,7 @@ export const App: React.FC = () => {
 
       setProjectStatus(`Proyek "${hydrated.record.title}" dimuat.`);
       window.setTimeout(() => setProjectStatus(null), 2600);
+      navigate('/editor');
     } finally {
       setCloudBusy(false);
       setCloudBusyMessage(null);
@@ -889,8 +964,9 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isSyncMode, handleTapSync]);
 
-  // Main 60fps render loop
+  // Main 60fps render loop (active only on /editor so SaaS pages stay lightweight)
   useEffect(() => {
+    if (route !== '/editor') return;
     let rafId = 0;
 
     const tick = (now: number) => {
@@ -964,7 +1040,7 @@ export const App: React.FC = () => {
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [audioUrl, clipEnd, clipStart, duration, isExporting, layers, lyrics, selectedLayerId, settings, trimOpen]);
+  }, [audioUrl, clipEnd, clipStart, duration, isExporting, layers, lyrics, route, selectedLayerId, settings, trimOpen]);
 
   const handleStartExport = async () => {
     const canvas = canvasRef.current;
@@ -1198,15 +1274,95 @@ export const App: React.FC = () => {
     }
   };
 
+  const cloudModalNode = (
+    <CloudModal
+      open={cloudModalOpen}
+      user={user}
+      activeProjectId={activeCloudProjectId}
+      currentTitle={settings.title}
+      hasAudio={Boolean(audioFileRef.current || cloudAudioPath)}
+      isBusy={cloudBusy}
+      busyMessage={cloudBusyMessage}
+      onClose={() => setCloudModalOpen(false)}
+      onSaveCurrent={handleSaveCloudProject}
+      onOpenProject={handleOpenCloudProject}
+      onSignOut={handleSignOut}
+    />
+  );
+
+  if (route === '/') {
+    return (
+      <>
+        <LandingPage
+          user={user}
+          hasLocalProject={Boolean(savedBoot)}
+          onNavigate={(next) => navigate(next)}
+          onOpenAuth={() => setCloudModalOpen(true)}
+          onUseTemplate={handleUseTemplateFromSaas}
+        />
+        {cloudModalNode}
+      </>
+    );
+  }
+
+  if (route === '/templates') {
+    return (
+      <>
+        <TemplatesPage
+          user={user}
+          onNavigate={(next) => navigate(next)}
+          onOpenAuth={() => setCloudModalOpen(true)}
+          onUseTemplate={handleUseTemplateFromSaas}
+        />
+        {cloudModalNode}
+      </>
+    );
+  }
+
+  if (route === '/dashboard') {
+    return (
+      <>
+        <DashboardPage
+          user={user}
+          hasLocalProject={Boolean(savedBoot)}
+          localProjectTitle={settings.title}
+          activeCloudProjectId={activeCloudProjectId}
+          isBusy={cloudBusy}
+          busyMessage={cloudBusyMessage}
+          onNavigate={(next) => navigate(next)}
+          onOpenAuth={() => setCloudModalOpen(true)}
+          onOpenCloudProject={handleOpenCloudProject}
+          onSignOut={handleSignOut}
+        />
+        {cloudModalNode}
+      </>
+    );
+  }
+
   return (
     <div className="studio-shell">
       <header className="studio-header">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          <h1>
-            <span className="brand-full">KINETIC // LIRIK STUDIO</span>
-            <span className="brand-short">KINETIC</span>
-          </h1>
+          <button
+            type="button"
+            className="studio-brand-home-btn"
+            onClick={() => navigate('/')}
+            title="Kembali ke Beranda"
+          >
+            <span className="brand-mark" aria-hidden="true" />
+            <h1>
+              <span className="brand-full">KINETIC // LIRIK STUDIO</span>
+              <span className="brand-short">KINETIC</span>
+            </h1>
+          </button>
+          <nav className="editor-nav-links" aria-label="Navigasi Halaman">
+            <button type="button" onClick={() => navigate('/templates')}>
+              Template
+            </button>
+            <button type="button" onClick={() => navigate('/dashboard')}>
+              Dashboard
+            </button>
+          </nav>
           {projectStatus && <span className="status-pill">{projectStatus}</span>}
         </div>
 
@@ -1400,19 +1556,7 @@ export const App: React.FC = () => {
         </button>
       </nav>
 
-      <CloudModal
-        open={cloudModalOpen}
-        user={user}
-        activeProjectId={activeCloudProjectId}
-        currentTitle={settings.title}
-        hasAudio={Boolean(audioFileRef.current || cloudAudioPath)}
-        isBusy={cloudBusy}
-        busyMessage={cloudBusyMessage}
-        onClose={() => setCloudModalOpen(false)}
-        onSaveCurrent={handleSaveCloudProject}
-        onOpenProject={handleOpenCloudProject}
-        onSignOut={handleSignOut}
-      />
+      {cloudModalNode}
 
       <audio
         ref={audioRef}
