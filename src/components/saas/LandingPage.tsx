@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { AppLang, UI_COPY } from '../../lib/i18n';
 import { MOTION_TEMPLATES } from '../../templates';
 import type { CameraFollowMode, MotionTemplate } from '../../types';
 import { BrandLogo } from '../BrandLogo';
@@ -8,10 +9,12 @@ import { SaasRoute, TemplatePreviewCanvas } from './TemplatePreviewCanvas';
 
 interface LandingPageProps {
   theme: SaasTheme;
+  lang: AppLang;
   user: User | null;
   hasLocalProject: boolean;
   onNavigate: (route: SaasRoute) => void;
   onToggleTheme: () => void;
+  onToggleLang: () => void;
   onOpenAuth: () => void;
   onUseTemplate: (tpl: MotionTemplate) => void;
 }
@@ -25,33 +28,6 @@ const SHOWCASE_IDS = [
   'openmotion-neon-outline',
 ];
 
-const WORKFLOW_LEDGER = [
-  {
-    index: '01',
-    heading: 'Potong reff dan sinkronisasi lirik per kata',
-    detail:
-      'Masukkan MP3 atau WAV, geser handle IN/OUT di waveform untuk ambil potongan 15 sampai 30 detik, lalu isi timestamp lewat pencarian LRCLIB atau AI Transcribe per kata.',
-    actionLabel: 'Buka editor audio',
-    target: '/editor' as SaasRoute,
-  },
-  {
-    index: '02',
-    heading: 'Ganti background dan atur komposisi langsung di kanvas',
-    detail:
-      'Semua 27 template menerima background Video, GIF animasi, PNG, atau JPG. Geser, zoom, putar, dan crop layer langsung lewat gizmo visual serta atur durasi tampil tiap aset di timeline.',
-    actionLabel: 'Lihat 27 template',
-    target: '/templates' as SaasRoute,
-  },
-  {
-    index: '03',
-    heading: 'Render 1080p60 bersih dan simpan proyek lintas perangkat',
-    detail:
-      'Export langsung ke MP4 H.264, MOV, atau MOV Alpha transparan tanpa watermark paksa. Simpan proyek beserta file audio ke cloud kapan pun kamu ingin lanjut di perangkat lain.',
-    actionLabel: 'Kelola di dashboard',
-    target: '/dashboard' as SaasRoute,
-  },
-];
-
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -59,16 +35,21 @@ function prefersReducedMotion(): boolean {
 
 export const LandingPage: React.FC<LandingPageProps> = ({
   theme,
+  lang,
   user,
   hasLocalProject,
   onNavigate,
   onToggleTheme,
+  onToggleLang,
   onOpenAuth,
   onUseTemplate,
 }) => {
+  const t = UI_COPY[lang].landing;
+  const nav = UI_COPY[lang].nav;
+
   const showcaseTemplates = useMemo(() => {
-    const picked = SHOWCASE_IDS.map((id) => MOTION_TEMPLATES.find((t) => t.id === id)).filter(
-      (t): t is MotionTemplate => Boolean(t)
+    const picked = SHOWCASE_IDS.map((id) => MOTION_TEMPLATES.find((tpl) => tpl.id === id)).filter(
+      (tpl): tpl is MotionTemplate => Boolean(tpl)
     );
     return picked.length > 0 ? picked : MOTION_TEMPLATES.slice(0, 6);
   }, []);
@@ -79,7 +60,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   const [liveCardId, setLiveCardId] = useState<string | null>(null);
 
   const activeHeroTemplate = useMemo(
-    () => showcaseTemplates.find((t) => t.id === heroTemplateId) ?? showcaseTemplates[0],
+    () => showcaseTemplates.find((tpl) => tpl.id === heroTemplateId) ?? showcaseTemplates[0],
     [heroTemplateId, showcaseTemplates]
   );
 
@@ -97,9 +78,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <SaasNavbar
         currentRoute="/"
         theme={theme}
+        lang={lang}
         user={user}
         onNavigate={onNavigate}
         onToggleTheme={onToggleTheme}
+        onToggleLang={onToggleLang}
         onOpenAuth={onOpenAuth}
       />
 
@@ -108,15 +91,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section className="saas-hero" aria-labelledby="hero-heading">
           <div className="saas-hero-copy">
             <h1 id="hero-heading" className="saas-hero-title">
-              Ubah lirik dan kode jadi video kinetik siap tayang.
+              {t.heroTitle}
             </h1>
 
-            <p className="saas-hero-desc">
-              Studio web gratis tanpa watermark untuk membuat video lirik 9:16 dan 16:9. Pilih
-              dari {MOTION_TEMPLATES.length} template coding maupun tipografi, nyalakan kamera
-              mengikuti vokal per kata, pasang background video atau GIF animasi, lalu export
-              1080p60 langsung dari browser.
-            </p>
+            <p className="saas-hero-desc">{t.heroDesc(MOTION_TEMPLATES.length)}</p>
 
             <div className="saas-hero-actions">
               <a
@@ -124,48 +102,58 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 className="saas-btn-primary saas-btn-lg"
                 onClick={(e) => handleLinkClick(e, '/editor')}
               >
-                Buka Studio Editor
+                {t.ctaStudio}
               </a>
               <a
                 href="/templates"
                 className="saas-btn-outline saas-btn-lg"
                 onClick={(e) => handleLinkClick(e, '/templates')}
               >
-                Lihat {MOTION_TEMPLATES.length} Template
+                {t.ctaTemplates(MOTION_TEMPLATES.length)}
+              </a>
+              <a
+                href="/docs"
+                className="saas-btn-outline saas-btn-lg"
+                onClick={(e) => handleLinkClick(e, '/docs')}
+              >
+                {t.ctaDocs}
               </a>
             </div>
 
             {hasLocalProject && (
               <p className="saas-resume-row">
-                <span>Draf lokal terakhir tersimpan di browser ini.</span>{' '}
+                <span>{t.resumeText}</span>{' '}
                 <a
                   href="/editor"
                   className="saas-text-link"
                   onClick={(e) => handleLinkClick(e, '/editor')}
                 >
-                  Lanjutkan proyek terakhir
+                  {t.resumeLink}
                 </a>
               </p>
             )}
 
             <dl className="saas-facts-strip">
               <div>
-                <dt>Preset aktif</dt>
-                <dd>{MOTION_TEMPLATES.length} template</dd>
+                <dt>{t.factPresetsLabel}</dt>
+                <dd>{t.factPresetsVal(MOTION_TEMPLATES.length)}</dd>
               </div>
               <div>
-                <dt>Format output</dt>
-                <dd>1080p60 MP4 / MOV</dd>
+                <dt>{t.factFormatLabel}</dt>
+                <dd>{t.factFormatVal}</dd>
               </div>
               <div>
-                <dt>Akses fitur</dt>
-                <dd>Gratis tanpa watermark</dd>
+                <dt>{t.factAccessLabel}</dt>
+                <dd>{t.factAccessVal}</dd>
               </div>
             </dl>
           </div>
 
           {activeHeroTemplate && (
-            <div className="saas-hero-preview" aria-label="Pratinjau langsung template">
+            <div
+              className="saas-hero-preview"
+              aria-label={lang === 'id' ? 'Pratinjau langsung template' : 'Live template preview'}
+            >
               <div className="saas-preview-topbar">
                 <div className="saas-preview-meta">
                   <span className="saas-spec-tag">{activeHeroTemplate.tag}</span>
@@ -173,14 +161,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 </div>
 
                 <div className="saas-preview-controls">
-                  <div className="saas-seg-group" role="group" aria-label="Mode kamera pratinjau">
+                  <div
+                    className="saas-seg-group"
+                    role="group"
+                    aria-label={lang === 'id' ? 'Mode kamera pratinjau' : 'Preview camera mode'}
+                  >
                     <button
                       type="button"
                       className={heroCameraMode === 'line' ? 'is-active' : ''}
                       aria-pressed={heroCameraMode === 'line'}
                       onClick={() => setHeroCameraMode('line')}
                     >
-                      Kalimat
+                      {t.camLine}
                     </button>
                     <button
                       type="button"
@@ -188,7 +180,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       aria-pressed={heroCameraMode === 'word'}
                       onClick={() => setHeroCameraMode('word')}
                     >
-                      Per Kata
+                      {t.camWord}
                     </button>
                   </div>
 
@@ -198,7 +190,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     aria-pressed={!heroPlaying}
                     onClick={() => setHeroPlaying((p) => !p)}
                   >
-                    {heroPlaying ? 'Jeda' : 'Putar'}
+                    {heroPlaying ? t.pause : t.play}
                   </button>
                 </div>
               </div>
@@ -212,7 +204,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 />
               </div>
 
-              <div className="saas-preview-switcher" role="tablist" aria-label="Pilih template demo">
+              <div
+                className="saas-preview-switcher"
+                role="tablist"
+                aria-label={lang === 'id' ? 'Pilih template demo' : 'Choose demo template'}
+              >
                 {showcaseTemplates.map((tpl) => (
                   <button
                     key={tpl.id}
@@ -230,34 +226,29 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <div className="saas-preview-footer">
                 <span className="saas-mono-spec">
                   {activeHeroTemplate.aspectRatio} · {activeHeroTemplate.bpm} BPM ·{' '}
-                  {heroPlaying ? 'Sedang berputar' : 'Dijeda'}
+                  {heroPlaying ? t.playing : t.paused}
                 </span>
                 <button
                   type="button"
                   className="saas-btn-primary saas-btn-sm"
                   onClick={() => onUseTemplate(activeHeroTemplate)}
                 >
-                  Edit Template Ini
+                  {t.editTemplate}
                 </button>
               </div>
             </div>
           )}
         </section>
 
-        {/* BAND 2: EDITORIAL WORKFLOW LEDGER (FULL-WIDTH HAIRLINE ROWS — RHYTHM 3) */}
+        {/* BAND 2: EDITORIAL WORKFLOW LEDGER (FULL-WIDTH HAIRLINE ROWS, RHYTHM 3) */}
         <section className="saas-ledger-section" aria-labelledby="ledger-heading">
           <div className="saas-ledger-intro">
-            <h2 id="ledger-heading">
-              Dirancang seperti meja editing, bukan halaman brosur.
-            </h2>
-            <p>
-              Setiap kontrol yang dibutuhkan untuk merapikan lirik, mengganti latar, dan merender
-              klip tersedia di satu layar studio tanpa instalasi aplikasi tambahan.
-            </p>
+            <h2 id="ledger-heading">{t.ledgerHeading}</h2>
+            <p>{t.ledgerSub}</p>
           </div>
 
           <ol className="saas-ledger-list">
-            {WORKFLOW_LEDGER.map((row) => (
+            {t.ledgerRows.map((row) => (
               <li key={row.index} className="saas-ledger-row">
                 <div className="saas-ledger-title-col">
                   <span className="saas-ledger-index">{row.index}</span>
@@ -282,20 +273,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section className="saas-showcase-section" aria-labelledby="showcase-heading">
           <div className="saas-section-head-split">
             <div>
-              <h2 id="showcase-heading">
-                Pilihan template langsung jalan di kanvas.
-              </h2>
-              <p>
-                Nyalakan pratinjau pada kartu mana saja atau buka langsung ke editor untuk
-                mengganti lirik, warna, dan background.
-              </p>
+              <h2 id="showcase-heading">{t.showcaseHeading}</h2>
+              <p>{t.showcaseSub}</p>
             </div>
             <a
               href="/templates"
               className="saas-btn-outline"
               onClick={(e) => handleLinkClick(e, '/templates')}
             >
-              Buka galeri {MOTION_TEMPLATES.length} template
+              {t.openGallery(MOTION_TEMPLATES.length)}
             </a>
           </div>
 
@@ -331,7 +317,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                       className="saas-btn-primary"
                       onClick={() => onUseTemplate(flagshipTemplate)}
                     >
-                      Pakai di Studio
+                      {t.useInStudio}
                     </button>
                     <button
                       type="button"
@@ -343,7 +329,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         )
                       }
                     >
-                      {liveCardId === flagshipTemplate.id ? 'Jeda Preview' : 'Putar Preview'}
+                      {liveCardId === flagshipTemplate.id ? t.pausePreview : t.playPreview}
                     </button>
                   </div>
                 </div>
@@ -385,7 +371,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           className="saas-btn-primary saas-btn-sm"
                           onClick={() => onUseTemplate(tpl)}
                         >
-                          Pakai
+                          {t.useShort}
                         </button>
                         <button
                           type="button"
@@ -393,7 +379,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                           aria-pressed={isLive}
                           onClick={() => setLiveCardId((cur) => (cur === tpl.id ? null : tpl.id))}
                         >
-                          {isLive ? 'Jeda' : 'Preview'}
+                          {isLive ? t.pause : t.previewShort}
                         </button>
                       </div>
                     </div>
@@ -407,13 +393,8 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         {/* BAND 4: EDITORIAL CLOSING STRIP */}
         <section className="saas-closing-strip" aria-labelledby="closing-heading">
           <div className="saas-closing-copy">
-            <h2 id="closing-heading">
-              Mulai mengedit tanpa daftar akun, atau simpan proyek di cloud gratis.
-            </h2>
-            <p>
-              Seluruh 27 template, pengaturan background video dan GIF, kamera per kata, dan
-              export 1080p60 terbuka penuh tanpa batas percobaan.
-            </p>
+            <h2 id="closing-heading">{t.closingHeading}</h2>
+            <p>{t.closingSub}</p>
           </div>
           <div className="saas-closing-actions">
             <a
@@ -421,14 +402,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               className="saas-btn-primary saas-btn-lg"
               onClick={(e) => handleLinkClick(e, '/editor')}
             >
-              Buka Studio Editor
+              {t.ctaStudio}
             </a>
             <button
               type="button"
               className="saas-btn-outline saas-btn-lg"
               onClick={user ? () => onNavigate('/dashboard') : onOpenAuth}
             >
-              {user ? 'Buka Dashboard Cloud' : 'Daftar Akun Cloud Gratis'}
+              {user ? t.openDashboard : t.signUpFree}
             </button>
           </div>
         </section>
@@ -437,28 +418,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       <footer className="saas-footer">
         <div className="saas-footer-inner">
           <BrandLogo size={26} showWordmark subtitle="LIRIK STUDIO" />
-          <nav className="saas-footer-links" aria-label="Navigasi Footer">
+          <nav className="saas-footer-links" aria-label="Footer">
             <a href="/" onClick={(e) => handleLinkClick(e, '/')}>
-              Beranda
+              {nav.home}
             </a>
             <a href="/templates" onClick={(e) => handleLinkClick(e, '/templates')}>
-              Template
+              {nav.templatesShort}
+            </a>
+            <a href="/docs" onClick={(e) => handleLinkClick(e, '/docs')}>
+              {nav.docs}
             </a>
             <a href="/dashboard" onClick={(e) => handleLinkClick(e, '/dashboard')}>
-              Dashboard
+              {nav.dashboard}
             </a>
             <a href="/editor" onClick={(e) => handleLinkClick(e, '/editor')}>
-              Studio
+              {nav.studioShort}
             </a>
             <a href="/privacy" onClick={(e) => handleLinkClick(e, '/privacy')}>
-              Privasi
+              {t.privacy}
             </a>
             <a href="/terms" onClick={(e) => handleLinkClick(e, '/terms')}>
-              Ketentuan
+              {t.terms}
             </a>
           </nav>
           <span className="saas-mono-spec">
-            Edisi Gratis Penuh · Tema {theme === 'dark' ? 'Gelap' : 'Terang'}
+            {t.footerEdition(theme === 'dark' ? nav.themeDark : nav.themeLight)}
           </span>
         </div>
       </footer>

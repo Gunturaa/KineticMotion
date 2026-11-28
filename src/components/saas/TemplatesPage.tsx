@@ -1,35 +1,24 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
+import { AppLang, UI_COPY } from '../../lib/i18n';
 import { MOTION_TEMPLATES } from '../../templates';
 import type { AspectRatioId, MotionTemplate } from '../../types';
 import { SaasNavbar, SaasTheme } from './SaasNavbar';
 import { SaasRoute, TemplatePreviewCanvas } from './TemplatePreviewCanvas';
 
 interface TemplatesPageProps {
+  lang: AppLang;
   theme: SaasTheme;
   user: User | null;
   onNavigate: (route: SaasRoute) => void;
   onToggleTheme: () => void;
+  onToggleLang: () => void;
   onOpenAuth: () => void;
   onUseTemplate: (tpl: MotionTemplate) => void;
 }
 
 type CategoryFilter = 'all' | 'viral' | 'openmotion' | 'coding' | 'kinetic';
 type RatioFilter = 'all' | AspectRatioId;
-
-const CATEGORY_TABS: { id: CategoryFilter; label: string }[] = [
-  { id: 'all', label: 'Semua' },
-  { id: 'viral', label: 'Viral Ref' },
-  { id: 'openmotion', label: 'OpenMotion' },
-  { id: 'coding', label: 'Coding & macOS' },
-  { id: 'kinetic', label: 'Kinetic & Editorial' },
-];
-
-const RATIO_TABS: { id: RatioFilter; label: string }[] = [
-  { id: 'all', label: 'Semua rasio' },
-  { id: '9:16', label: '9:16 Reels' },
-  { id: '16:9', label: '16:9 Wide' },
-];
 
 function matchesCategory(tpl: MotionTemplate, cat: CategoryFilter): boolean {
   if (cat === 'all') return true;
@@ -40,13 +29,32 @@ function matchesCategory(tpl: MotionTemplate, cat: CategoryFilter): boolean {
 }
 
 export const TemplatesPage: React.FC<TemplatesPageProps> = ({
+  lang,
   theme,
   user,
   onNavigate,
   onToggleTheme,
+  onToggleLang,
   onOpenAuth,
   onUseTemplate,
 }) => {
+  const t = UI_COPY[lang].templates;
+  const ctaStudio = UI_COPY[lang].landing.ctaStudio;
+
+  const categoryTabs: { id: CategoryFilter; label: string }[] = [
+    { id: 'all', label: t.catAll },
+    { id: 'viral', label: t.catViral },
+    { id: 'openmotion', label: t.catOpenMotion },
+    { id: 'coding', label: t.catCoding },
+    { id: 'kinetic', label: t.catKinetic },
+  ];
+
+  const ratioTabs: { id: RatioFilter; label: string }[] = [
+    { id: 'all', label: t.ratioAll },
+    { id: '9:16', label: t.ratioReels },
+    { id: '16:9', label: t.ratioWide },
+  ];
+
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<CategoryFilter>('all');
   const [ratio, setRatio] = useState<RatioFilter>('all');
@@ -77,37 +85,34 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
     <div className="saas-page-shell" data-theme={theme}>
       <SaasNavbar
         currentRoute="/templates"
+        lang={lang}
         theme={theme}
         user={user}
         onNavigate={onNavigate}
         onToggleTheme={onToggleTheme}
+        onToggleLang={onToggleLang}
         onOpenAuth={onOpenAuth}
       />
 
       <main id="main-content" className="saas-main saas-gallery-main">
         <header className="saas-page-header">
           <div>
-            <h1>
-              Galeri {MOTION_TEMPLATES.length} template siap pakai.
-            </h1>
-            <p>
-              Semua template bebas dipakai dan menerima background video, GIF animasi, PNG, atau
-              JPG di studio. Tekan Preview untuk melihat gerak kanvas secara langsung.
-            </p>
+            <h1>{t.heading(MOTION_TEMPLATES.length)}</h1>
+            <p>{t.sub}</p>
           </div>
           <a
             href="/editor"
             className="saas-btn-primary"
             onClick={(e) => handleLinkClick(e, '/editor')}
           >
-            Buka Studio Editor
+            {ctaStudio}
           </a>
         </header>
 
-        <section className="saas-filter-bar" aria-label="Pencarian dan filter template">
+        <section className="saas-filter-bar" aria-label={t.searchLabel}>
           <div className="saas-search-field">
             <label htmlFor="tpl-search-input" className="saas-field-label">
-              Cari template
+              {t.searchLabel}
             </label>
             <input
               id="tpl-search-input"
@@ -115,13 +120,13 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
               className="saas-search-input"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Contoh: autocomplete, spotify, dither, macOS"
+              placeholder={t.searchPlaceholder}
             />
           </div>
 
           <div className="saas-filter-groups">
-            <div className="saas-chip-row" role="group" aria-label="Filter kategori">
-              {CATEGORY_TABS.map((tab) => (
+            <div className="saas-chip-row" role="group" aria-label="Category filter">
+              {categoryTabs.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
@@ -134,8 +139,8 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
               ))}
             </div>
 
-            <div className="saas-chip-row" role="group" aria-label="Filter rasio">
-              {RATIO_TABS.map((tab) => (
+            <div className="saas-chip-row" role="group" aria-label="Aspect ratio filter">
+              {ratioTabs.map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
@@ -151,10 +156,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
         </section>
 
         <div className="saas-gallery-count" role="status" aria-live="polite">
-          <span>
-            Menampilkan <strong>{filteredTemplates.length}</strong> dari {MOTION_TEMPLATES.length}{' '}
-            template
-          </span>
+          <span>{t.showing(filteredTemplates.length, MOTION_TEMPLATES.length)}</span>
           {(query || category !== 'all' || ratio !== 'all') && (
             <button
               type="button"
@@ -165,18 +167,15 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
                 setRatio('all');
               }}
             >
-              Reset filter
+              {t.resetFilter}
             </button>
           )}
         </div>
 
         {filteredTemplates.length === 0 ? (
           <div className="saas-empty-state">
-            <h2>Tidak ada template yang cocok dengan pencarian ini</h2>
-            <p>
-              Filter aktif tidak menemukan preset untuk "{query || category}". Ubah kata kunci
-              atau tampilkan kembali seluruh {MOTION_TEMPLATES.length} template.
-            </p>
+            <h2>{t.emptyHeading}</h2>
+            <p>{t.emptyDesc(query || category, MOTION_TEMPLATES.length)}</p>
             <button
               type="button"
               className="saas-btn-outline"
@@ -186,7 +185,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
                 setRatio('all');
               }}
             >
-              Tampilkan Semua Template
+              {t.showAll}
             </button>
           </div>
         ) : (
@@ -208,7 +207,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
                       className="saas-tpl-canvas"
                     />
                     <span className="saas-thumb-ratio">{tpl.aspectRatio}</span>
-                    {isLive && <span className="saas-thumb-live">Berputar</span>}
+                    {isLive && <span className="saas-thumb-live">{t.liveBadge}</span>}
                   </div>
 
                   <div className="saas-reel-body">
@@ -226,7 +225,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
                         className="saas-btn-primary saas-btn-sm"
                         onClick={() => onUseTemplate(tpl)}
                       >
-                        Pakai Template
+                        {t.useTemplate}
                       </button>
                       <button
                         type="button"
@@ -236,7 +235,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
                           setActivePreviewId((cur) => (cur === tpl.id ? null : tpl.id))
                         }
                       >
-                        {isLive ? 'Jeda' : 'Preview'}
+                        {isLive ? t.pause : t.preview}
                       </button>
                     </div>
                   </div>

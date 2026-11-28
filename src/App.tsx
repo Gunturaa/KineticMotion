@@ -29,6 +29,9 @@ const TemplatesPage = lazy(() =>
 const DashboardPage = lazy(() =>
   import('./components/saas/DashboardPage').then((m) => ({ default: m.DashboardPage }))
 );
+const DocsPage = lazy(() =>
+  import('./components/saas/DocsPage').then((m) => ({ default: m.DocsPage }))
+);
 const LegalPage = lazy(() =>
   import('./components/saas/LegalPage').then((m) => ({ default: m.LegalPage }))
 );
@@ -37,6 +40,13 @@ import {
   LrclibResult,
   searchLrclib,
 } from './lib/autoLyrics';
+import {
+  AppLang,
+  persistLang,
+  readInitialLang,
+  ROUTE_TITLES_I18N,
+  UI_COPY,
+} from './lib/i18n';
 import {
   CloudProjectRecord,
   loadCloudProject,
@@ -128,21 +138,13 @@ function pickBestRecordingMime(
 function resolveRouteFromPathname(pathname: string): SaasRoute {
   const clean = pathname.replace(/\/+$/, '') || '/';
   if (clean === '/templates') return '/templates';
+  if (clean === '/docs') return '/docs';
   if (clean === '/dashboard') return '/dashboard';
   if (clean === '/editor') return '/editor';
   if (clean === '/privacy') return '/privacy';
   if (clean === '/terms') return '/terms';
   return '/';
 }
-
-const ROUTE_TITLES: Record<SaasRoute, string> = {
-  '/': 'KINETIC: Studio Video Lirik & Motion Coding Gratis',
-  '/templates': '27 Template Video Lirik & Coding | KINETIC',
-  '/dashboard': 'Dashboard Proyek | KINETIC',
-  '/editor': 'Studio Editor | KINETIC',
-  '/privacy': 'Kebijakan Privasi | KINETIC',
-  '/terms': 'Ketentuan Layanan | KINETIC',
-};
 
 const THEME_STORAGE_KEY = 'kinetic_saas_theme_v1';
 
@@ -159,6 +161,7 @@ export const App: React.FC = () => {
     typeof window !== 'undefined' ? resolveRouteFromPathname(window.location.pathname) : '/'
   );
   const [saasTheme, setSaasTheme] = useState<SaasTheme>(readInitialTheme);
+  const [lang, setLang] = useState<AppLang>(readInitialLang);
 
   const handleToggleSaasTheme = useCallback(() => {
     setSaasTheme((prev) => {
@@ -166,6 +169,14 @@ export const App: React.FC = () => {
       if (typeof window !== 'undefined') {
         window.localStorage.setItem(THEME_STORAGE_KEY, next);
       }
+      return next;
+    });
+  }, []);
+
+  const handleToggleLang = useCallback(() => {
+    setLang((prev) => {
+      const next: AppLang = prev === 'id' ? 'en' : 'id';
+      persistLang(next);
       return next;
     });
   }, []);
@@ -270,12 +281,13 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Keep document.title synced with active SPA route
+  // Keep document.title and <html lang> synced with active route & language
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.title = ROUTE_TITLES[route];
+      document.documentElement.lang = lang;
+      document.title = ROUTE_TITLES_I18N[lang][route];
     }
-  }, [route]);
+  }, [lang, route]);
 
   // Subscribe to Supabase Auth session state
   useEffect(() => {
@@ -1381,10 +1393,12 @@ export const App: React.FC = () => {
       <Suspense fallback={routeFallback}>
         <LandingPage
           theme={saasTheme}
+          lang={lang}
           user={user}
           hasLocalProject={Boolean(savedBoot)}
           onNavigate={(next) => navigate(next)}
           onToggleTheme={handleToggleSaasTheme}
+          onToggleLang={handleToggleLang}
           onOpenAuth={() => setCloudModalOpen(true)}
           onUseTemplate={handleUseTemplateFromSaas}
         />
@@ -1398,11 +1412,30 @@ export const App: React.FC = () => {
       <Suspense fallback={routeFallback}>
         <TemplatesPage
           theme={saasTheme}
+          lang={lang}
           user={user}
           onNavigate={(next) => navigate(next)}
           onToggleTheme={handleToggleSaasTheme}
+          onToggleLang={handleToggleLang}
           onOpenAuth={() => setCloudModalOpen(true)}
           onUseTemplate={handleUseTemplateFromSaas}
+        />
+        {cloudModalNode}
+      </Suspense>
+    );
+  }
+
+  if (route === '/docs') {
+    return (
+      <Suspense fallback={routeFallback}>
+        <DocsPage
+          theme={saasTheme}
+          lang={lang}
+          user={user}
+          onNavigate={(next) => navigate(next)}
+          onToggleTheme={handleToggleSaasTheme}
+          onToggleLang={handleToggleLang}
+          onOpenAuth={() => setCloudModalOpen(true)}
         />
         {cloudModalNode}
       </Suspense>
@@ -1414,6 +1447,7 @@ export const App: React.FC = () => {
       <Suspense fallback={routeFallback}>
         <DashboardPage
           theme={saasTheme}
+          lang={lang}
           user={user}
           hasLocalProject={Boolean(savedBoot)}
           localProjectTitle={settings.title}
@@ -1422,6 +1456,7 @@ export const App: React.FC = () => {
           busyMessage={cloudBusyMessage}
           onNavigate={(next) => navigate(next)}
           onToggleTheme={handleToggleSaasTheme}
+          onToggleLang={handleToggleLang}
           onOpenAuth={() => setCloudModalOpen(true)}
           onOpenCloudProject={handleOpenCloudProject}
           onSignOut={handleSignOut}
@@ -1437,15 +1472,19 @@ export const App: React.FC = () => {
         <LegalPage
           mode={route === '/privacy' ? 'privacy' : 'terms'}
           theme={saasTheme}
+          lang={lang}
           user={user}
           onNavigate={(next) => navigate(next)}
           onToggleTheme={handleToggleSaasTheme}
+          onToggleLang={handleToggleLang}
           onOpenAuth={() => setCloudModalOpen(true)}
         />
         {cloudModalNode}
       </Suspense>
     );
   }
+
+  const edHeader = UI_COPY[lang].editorHeader;
 
   return (
     <div className="studio-shell">
@@ -1455,7 +1494,7 @@ export const App: React.FC = () => {
             type="button"
             className="studio-brand-home-btn"
             onClick={() => navigate('/')}
-            title="Kembali ke Beranda"
+            title={edHeader.backHome}
           >
             <BrandLogo size={28} showWordmark={false} boxed />
             <h1>
@@ -1465,16 +1504,28 @@ export const App: React.FC = () => {
           </button>
           <nav className="editor-nav-links" aria-label="Navigasi Halaman">
             <button type="button" onClick={() => navigate('/templates')}>
-              Template
+              {edHeader.templates}
+            </button>
+            <button type="button" onClick={() => navigate('/docs')}>
+              {edHeader.docs}
             </button>
             <button type="button" onClick={() => navigate('/dashboard')}>
-              Dashboard
+              {edHeader.dashboard}
             </button>
           </nav>
           {projectStatus && <span className="status-pill">{projectStatus}</span>}
         </div>
 
         <div className="header-actions">
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={handleToggleLang}
+            title={UI_COPY[lang].nav.switchLangLabel}
+            aria-label={UI_COPY[lang].nav.switchLangLabel}
+          >
+            {lang === 'id' ? 'ID / EN' : 'EN / ID'}
+          </button>
           <input
             ref={projectFileRef}
             type="file"
@@ -1487,25 +1538,25 @@ export const App: React.FC = () => {
             className="btn-ghost header-json-btn"
             onClick={() => {
               downloadProjectJson(settings, lyrics, layers);
-              setProjectStatus('Project disimpan (.json)');
+              setProjectStatus(lang === 'en' ? 'Project saved (.json)' : 'Project disimpan (.json)');
               window.setTimeout(() => setProjectStatus(null), 2400);
             }}
           >
-            Simpan .JSON
+            {edHeader.saveJson}
           </button>
           <button
             type="button"
             className="btn-ghost header-json-btn"
             onClick={() => projectFileRef.current?.click()}
           >
-            Buka .JSON
+            {edHeader.openJson}
           </button>
           <button
             type="button"
             className={`btn-cloud-nav ${user ? 'is-signed-in' : ''}`}
             onClick={() => setCloudModalOpen(true)}
           >
-            {user ? 'Cloud' : 'Login / Cloud'}
+            {user ? edHeader.cloudSignedIn : edHeader.cloudGuest}
           </button>
 
           {/* Tablet-only sidebar switcher (900px - 1219px) */}

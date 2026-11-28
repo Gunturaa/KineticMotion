@@ -359,6 +359,37 @@
   font-weight: 700;
 }
 
+.saas-lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid var(--s-border-ui);
+  background: var(--s-card);
+  color: var(--s-ink-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.saas-lang-btn:hover {
+  border-color: var(--s-ink);
+  color: var(--s-ink);
+}
+
+.saas-lang-btn .is-active,
+.saas-lang-btn .is-current {
+  color: var(--s-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.saas-lang-sep {
+  opacity: 0.45;
+}
+
 .saas-theme-btn:hover {
   border-color: var(--s-ink);
 }
@@ -1364,6 +1395,184 @@
   font-size: 13px;
 }
 
+/* DOCUMENTATION PAGE (/docs) */
+.saas-docs-main {
+  gap: 32px;
+  padding-top: 36px;
+}
+
+.saas-docs-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 40px;
+  align-items: start;
+}
+
+.saas-docs-toc {
+  position: sticky;
+  top: 86px;
+  background: var(--s-card);
+  border: 1px solid var(--s-divider);
+  border-radius: 10px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.saas-docs-toc-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--s-ink-muted);
+}
+
+.saas-docs-toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.saas-docs-toc a {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  text-decoration: none;
+  color: var(--s-ink-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.saas-docs-toc a:hover {
+  background: var(--s-surface);
+  color: var(--s-ink);
+}
+
+.saas-docs-content {
+  display: flex;
+  flex-direction: column;
+  gap: 42px;
+  min-width: 0;
+}
+
+.saas-doc-section {
+  scroll-margin-top: 84px;
+  padding-bottom: 34px;
+  border-bottom: 1px solid var(--s-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.saas-doc-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.saas-doc-section-head h2 {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: clamp(20px, 2.3vw, 26px);
+  letter-spacing: -0.02em;
+  font-weight: 800;
+  color: var(--s-ink);
+}
+
+.saas-doc-summary {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--s-ink-muted);
+  max-width: 68ch;
+}
+
+.saas-doc-points {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.saas-doc-point {
+  background: var(--s-card);
+  border: 1px solid var(--s-divider);
+  border-radius: 8px;
+  padding: 15px 18px;
+}
+
+.saas-doc-point dt {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--s-ink);
+  margin-bottom: 6px;
+}
+
+.saas-doc-point dd {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--s-ink-muted);
+}
+
+.saas-doc-tip {
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--s-surface);
+  border: 1px solid var(--s-border-ui);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--s-ink);
+}
+
+.saas-doc-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--s-divider);
+  border-radius: 8px;
+  background: var(--s-card);
+}
+
+.saas-doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.saas-doc-table th,
+.saas-doc-table td {
+  text-align: left;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--s-divider);
+}
+
+.saas-doc-table th {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--s-ink-muted);
+  background: var(--s-surface);
+}
+
+.saas-doc-table tr:last-child td {
+  border-bottom: none;
+}
+
+.saas-doc-table code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--s-surface);
+  border: 1px solid var(--s-divider);
+  color: var(--s-ink);
+}
+
 /* ============================================================================
    3-STATE RESPONSIVE REFLOW: TABLET (640-1039px) & MOBILE (< 900px / < 640px)
    ============================================================================ */
@@ -1396,6 +1605,15 @@
   .saas-projects-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .saas-docs-layout {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+
+  .saas-docs-toc {
+    position: static;
+  }
 }
 
 @media (max-width: 899px) {
@@ -1415,6 +1633,7 @@
   }
 
   .saas-theme-btn,
+  .saas-lang-btn,
   .saas-auth-btn {
     min-height: 44px;
   }
@@ -1426,9 +1645,9 @@
     bottom: 0;
     z-index: 45;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 4px;
-    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px));
     background: var(--s-card);
     border-top: 1px solid var(--s-divider);
   }
@@ -1441,7 +1660,7 @@
     justify-content: center;
     text-decoration: none;
     color: var(--s-ink-muted);
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 700;
     border: 1px solid transparent;
   }

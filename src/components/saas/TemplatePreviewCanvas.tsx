@@ -11,7 +11,14 @@ import {
 } from '../../types';
 import { cloneTemplateLayers } from '../../templates';
 
-export type SaasRoute = '/' | '/templates' | '/dashboard' | '/editor' | '/privacy' | '/terms';
+export type SaasRoute =
+  | '/'
+  | '/templates'
+  | '/docs'
+  | '/dashboard'
+  | '/editor'
+  | '/privacy'
+  | '/terms';
 
 const PREVIEW_LYRICS: LyricLine[] = [
   { id: 'p-1', time: 0.0, text: 'if *love* was a promise' },
