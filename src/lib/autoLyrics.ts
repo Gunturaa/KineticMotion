@@ -153,11 +153,21 @@ export async function transcribeAudioWithAi(
               (maxEnd !== null ? Math.min(maxEnd, line.endTime + offset) : line.endTime + offset).toFixed(2)
             )
           : undefined;
+      const shiftedWords = Array.isArray(line.words)
+        ? line.words.map((w) => ({
+            text: w.text,
+            start: Number((w.start + offset).toFixed(2)),
+            end: Number(
+              (maxEnd !== null ? Math.min(maxEnd, w.end + offset) : w.end + offset).toFixed(2)
+            ),
+          }))
+        : undefined;
       return {
         ...line,
         id: line.id || `ai-${Date.now()}-${idx}`,
         time: shiftedStart,
         endTime: shiftedEnd,
+        words: shiftedWords && shiftedWords.length > 0 ? shiftedWords : undefined,
       };
     })
     .filter((line) => maxEnd === null || line.time < maxEnd + 0.25);

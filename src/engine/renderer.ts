@@ -2,6 +2,7 @@ import {
   AudioMetrics,
   LayerItem,
   LyricLine,
+  LyricWordTiming,
   PALETTES,
   ProjectSettings,
   StylePresetId,
@@ -89,22 +90,38 @@ export interface WordTrackState {
 export function computeWordTrackState(
   words: string[],
   lineElapsed: number,
-  lineDuration: number
+  lineDuration: number,
+  lineWords?: LyricWordTiming[],
+  lineStartTime = 0
 ): WordTrackState {
   const safeWords = words.length > 0 ? words : [''];
   const count = safeWords.length;
-  const weights = safeWords.map((w) => Math.max(2.2, w.replace(/[^a-zA-Z0-9]/g, '').length + 1.8));
-  const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
-  const span = Math.max(0.35, lineDuration * 0.9);
+  const span = Math.max(0.35, lineDuration * 0.92);
 
   const wordStarts: number[] = [];
   const wordDurations: number[] = [];
-  let acc = 0;
-  for (let i = 0; i < count; i++) {
-    const dur = (weights[i] / totalWeight) * span;
-    wordStarts.push(acc);
-    wordDurations.push(dur);
-    acc += dur;
+
+  // Use real per-word vocal timestamps (e.g. from Groq Whisper AI Transcribe) when aligned
+  if (lineWords && lineWords.length === count) {
+    for (let i = 0; i < count; i++) {
+      const wStart = Math.max(0, lineWords[i].start - lineStartTime);
+      const nextStart =
+        i + 1 < count ? Math.max(wStart + 0.08, lineWords[i + 1].start - lineStartTime) : null;
+      const rawEnd = Math.max(wStart + 0.08, lineWords[i].end - lineStartTime);
+      const dur = Math.max(0.08, nextStart !== null ? Math.min(rawEnd - wStart, nextStart - wStart) : rawEnd - wStart);
+      wordStarts.push(wStart);
+      wordDurations.push(dur);
+    }
+  } else {
+    const weights = safeWords.map((w) => Math.max(2.2, w.replace(/[^a-zA-Z0-9]/g, '').length + 1.8));
+    const totalWeight = weights.reduce((sum, w) => sum + w, 0) || 1;
+    let acc = 0;
+    for (let i = 0; i < count; i++) {
+      const dur = (weights[i] / totalWeight) * span;
+      wordStarts.push(acc);
+      wordDurations.push(dur);
+      acc += dur;
+    }
   }
 
   let activeWordIdx = 0;
@@ -118,10 +135,11 @@ export function computeWordTrackState(
 
   const prevWordIdx = Math.max(0, activeWordIdx - 1);
   const wordElapsed = Math.max(0, lineElapsed - wordStarts[activeWordIdx]);
-  const wordDuration = Math.max(0.12, wordDurations[activeWordIdx]);
+  const wordDuration = Math.max(0.1, wordDurations[activeWordIdx]);
   const snapDur = Math.min(0.22, wordDuration * 0.65);
   const snapEase = easeOutExpo(clamp(wordElapsed / snapDur, 0, 1));
-  const wordProgress = clamp(lineElapsed / span, 0, 1);
+  const lastEnd = (wordStarts[count - 1] ?? 0) + (wordDurations[count - 1] ?? 0.2);
+  const wordProgress = clamp(lineElapsed / Math.max(0.25, lastEnd), 0, 1);
 
   return {
     activeWordIdx,
@@ -134,6 +152,35 @@ export function computeWordTrackState(
     wordStarts,
     wordDurations,
   };
+}
+
+/**
+ * Computes exact visible character count for word-by-word typing synced to music/vocal timing.
+ * Previous words are fully typed; only the active word types progressively inside its musical window;
+ * upcoming words stay hidden until their exact beat/vocal start time.
+ */
+export function computeWordTypedCharCount(
+  cleanText: string,
+  wt: WordTrackState,
+  musicEnergy = 0
+): number {
+  if (!cleanText) return 0;
+  const spans: { start: number; len: number }[] = [];
+  const re = /\S+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(cleanText)) !== null) {
+    spans.push({ start: m.index, len: m[0].length });
+  }
+  if (spans.length === 0) return cleanText.length;
+
+  const idx = Math.min(wt.activeWordIdx, spans.length - 1);
+  const activeSpan = spans[idx];
+  const typeWindow = Math.max(0.07, wt.wordDuration * 0.72);
+  const rawRatio = clamp(wt.wordElapsed / typeWindow + musicEnergy * 0.04, 0, 1);
+  const eased = Math.pow(rawRatio, 0.76);
+  const typedInActive = Math.max(1, Math.ceil(eased * activeSpan.len));
+
+  return Math.min(cleanText.length, activeSpan.start + typedInActive);
 }
 
 function getActiveLyricIndex(lyrics: LyricLine[], time: number): number {
@@ -465,7 +512,9 @@ function renderCollageWhipLyrics(
   const wt = computeWordTrackState(
     words.map((w) => w.text),
     lineElapsed,
-    lineDuration
+    lineDuration,
+    line.words,
+    line.time
   );
 
   const whipDur = 0.26;
@@ -663,7 +712,9 @@ function renderPopStarburstLyrics(
   const wt = computeWordTrackState(
     words.map((w) => w.text),
     lineElapsed,
-    lineDuration
+    lineDuration,
+    line.words,
+    line.time
   );
 
   ctx.save();
@@ -767,7 +818,7 @@ function renderPolaroidCinemaLyrics(
   const words = line.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
   const lineProg = clamp(lineElapsed / Math.max(0.5, lineDuration), 0, 1);
   const isWordCam = settings.cameraMode === 'word';
-  const wt = computeWordTrackState(words, lineElapsed, lineDuration);
+  const wt = computeWordTrackState(words, lineElapsed, lineDuration, line.words, line.time);
 
   const zoomCurve = isWordCam
     ? (lerp(1.48, 1.24, lineProg) + (1 - wt.snapEase) * 0.14 * settings.motionIntensity) *
@@ -851,7 +902,7 @@ function renderChatOsPopLyrics(
   const words = line.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
   const zoomStr = settings.beatZoomStrength;
   const isWordCam = settings.cameraMode === 'word';
-  const wt = computeWordTrackState(words, lineElapsed, lineDuration);
+  const wt = computeWordTrackState(words, lineElapsed, lineDuration, line.words, line.time);
 
   const isExtrudeScene = activeIdx % 2 === 1;
 
@@ -978,8 +1029,9 @@ function renderCameraStackLyrics(
   const baseFont = Math.round(Math.min(width, height) * 0.058 * settings.fontSizeScale);
 
   // Pre-compute focused line word coordinates when Word Camera is active
-  const focusedWords = lyrics[activeIdx].text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
-  const wt = computeWordTrackState(focusedWords, lineElapsed, lineDuration);
+  const focusedLine = lyrics[activeIdx];
+  const focusedWords = focusedLine.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
+  const wt = computeWordTrackState(focusedWords, lineElapsed, lineDuration, focusedLine.words, focusedLine.time);
   let camFocusX = 0;
   let camFocusY = 0;
 
@@ -1126,7 +1178,7 @@ function renderThresholdGlitchLyrics(
   const isWordCam = settings.cameraMode === 'word';
 
   const words = line.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
-  const wt = computeWordTrackState(words, lineElapsed, lineDuration);
+  const wt = computeWordTrackState(words, lineElapsed, lineDuration, line.words, line.time);
 
   const isInvertFlash =
     lineElapsed < 0.09 || (isWordCam && wt.wordElapsed < 0.07) || metrics.beatHit > 0.7;
@@ -1366,11 +1418,16 @@ function renderCodeRainLyrics(
 
   const dynTilt = lerp(codeAngles[codeShotFrom], codeAngles[codeShotTo], codeEase) * settings.motionIntensity;
   const isWordCam = settings.cameraMode === 'word' && activeIdx >= 0 && activeIdx < lyrics.length;
-  const activeCleanWords =
-    activeIdx >= 0 && activeIdx < lyrics.length
-      ? stripEmphasisMarkers(lyrics[activeIdx].text).split(/\s+/).filter(Boolean)
-      : [];
-  const wt = computeWordTrackState(activeCleanWords, lineElapsed, lineDuration);
+  const activeLineObj = activeIdx >= 0 && activeIdx < lyrics.length ? lyrics[activeIdx] : null;
+  const activeLyricClean = activeLineObj ? stripEmphasisMarkers(activeLineObj.text).replace(/"/g, "'") : '';
+  const activeCleanWords = activeLyricClean ? activeLyricClean.split(/\s+/).filter(Boolean) : [];
+  const wt = computeWordTrackState(
+    activeCleanWords,
+    lineElapsed,
+    lineDuration,
+    activeLineObj?.words,
+    activeLineObj?.time ?? 0
+  );
   const dynZoom = isWordCam
     ? 1.34 + (1 - wt.snapEase) * 0.14 * settings.motionIntensity
     : lerp(codeZooms[codeShotFrom], codeZooms[codeShotTo], codeEase);
@@ -1386,36 +1443,40 @@ function renderCodeRainLyrics(
 
   const startX = -width * (isPortrait ? 0.41 : 0.44);
 
-  // Measure active line typed width so camera gently tracks the typing cursor (or locks directly onto each word)
+  // Word-by-word music-synced typing count for the active code line
+  let activeVisibleChars = 1;
   let activeCursorWidth = 0;
   let camFollowX = 0;
-  if (activeIdx >= 0 && activeIdx < lyrics.length) {
-    const activeTokens = buildCodeTokensForLine(lyrics[activeIdx].text, activeIdx, lyrics[activeIdx].time);
+  if (activeLineObj) {
+    const activeTokens = buildCodeTokensForLine(activeLineObj.text, activeIdx, activeLineObj.time);
     const fullStr = activeTokens.map((t) => t.text).join('');
     const fullLen = fullStr.length;
-    const typeDur = Math.min(Math.max(0.55, lineDuration * 0.65), 1.6);
-    const typedCount = isWordCam
-      ? Math.max(1, Math.floor(clamp(wt.wordProgress, 0.08, 1) * fullLen))
-      : Math.max(1, Math.floor(clamp(lineElapsed / typeDur, 0, 1) * fullLen));
-    const typedStr = fullStr.slice(0, typedCount);
+    const lyricStartIdx = Math.max(0, fullStr.indexOf(activeLyricClean));
+    const lyricEndIdx = lyricStartIdx + activeLyricClean.length;
+    const lyricTypedChars = computeWordTypedCharCount(activeLyricClean, wt, metrics.energy);
+    const isLastWordDone =
+      wt.activeWordIdx >= activeCleanWords.length - 1 &&
+      wt.wordElapsed >= wt.wordDuration * 0.72;
+    activeVisibleChars = isLastWordDone
+      ? fullLen
+      : Math.min(lyricEndIdx, lyricStartIdx + lyricTypedChars);
+
+    const typedStr = fullStr.slice(0, activeVisibleChars);
     activeCursorWidth = ctx.measureText(typedStr).width;
 
     if (isWordCam) {
-      const lyricTextClean = stripEmphasisMarkers(lyrics[activeIdx].text).replace(/"/g, "'");
-      const lyricStartIdx = Math.max(0, fullStr.indexOf(lyricTextClean));
+      // Lock camera smoothly onto the live typing cursor / active word being sung
       const prefixW = ctx.measureText(fullStr.slice(0, lyricStartIdx)).width;
-
       const wordCenters: number[] = [];
       let wCursor = prefixW;
       for (const w of activeCleanWords) {
         const ww = ctx.measureText(w + ' ').width;
-        wordCenters.push(wCursor + ww * 0.45);
+        wordCenters.push(wCursor + ww * 0.48);
         wCursor += ww;
       }
       const prevCX = wordCenters[wt.prevWordIdx] ?? activeCursorWidth;
       const curCX = wordCenters[wt.activeWordIdx] ?? activeCursorWidth;
-      const targetLocalX = lerp(prevCX, curCX, wt.snapEase);
-      // Lock the active word dead-center horizontally inside the camera viewport
+      const targetLocalX = lerp(prevCX, Math.max(curCX, activeCursorWidth - fontSize * 1.4), wt.snapEase);
       camFollowX = -(startX + targetLocalX);
     } else {
       const maxSafeW = width * (isPortrait ? 0.72 : 0.78);
@@ -1442,11 +1503,8 @@ function renderCodeRainLyrics(
 
     const isFocused = idx === activeIdx;
     const fullStrLen = tokens.reduce((sum, t) => sum + t.text.length, 0);
-    const typeDuration = Math.min(Math.max(0.55, lineDuration * 0.65), 1.6);
     const visibleChars = isFocused
-      ? isWordCam
-        ? fullStrLen
-        : Math.max(1, Math.floor(clamp(lineElapsed / typeDuration, 0, 1) * fullStrLen))
+      ? activeVisibleChars
       : idx < activeIdx
         ? fullStrLen
         : Math.floor(fullStrLen * 0.85);
@@ -1492,7 +1550,8 @@ function renderCodeRainLyrics(
 
     // Blinking terminal cursor on active line
     if (isFocused) {
-      const blinkOn = Math.floor(input.time * 4) % 2 === 0 || lineElapsed < typeDuration;
+      const isActivelyTyping = wt.wordElapsed < wt.wordDuration * 0.75;
+      const blinkOn = Math.floor(input.time * 4) % 2 === 0 || isActivelyTyping;
       if (blinkOn) {
         ctx.fillStyle = '#F8FAFC';
         ctx.fillRect(cursorX + 3, y - fontSize * 0.55, Math.max(4, fontSize * 0.45), fontSize * 1.1);
@@ -1677,7 +1736,9 @@ function renderSpotifyLyrics(
     spotifyWordWt = computeWordTrackState(
       activeWords.map((w) => w.text),
       lineElapsed,
-      lineDuration
+      lineDuration,
+      lyrics[activeIdx].words,
+      lyrics[activeIdx].time
     );
     if (wordCenters.length > 0) {
       const prevC = wordCenters[spotifyWordWt.prevWordIdx] ?? wordCenters[0];
@@ -2001,7 +2062,7 @@ function renderSwissKineticLyrics(
   ctx.stroke();
 
   const words = line.text.replace(/\*/g, '').split(/\s+/).filter(Boolean);
-  const wt = computeWordTrackState(words, lineElapsed, lineDuration);
+  const wt = computeWordTrackState(words, lineElapsed, lineDuration, line.words, line.time);
   const beatBump = 1 + metrics.beatHit * 0.06 * settings.beatZoomStrength;
   const baseFont = Math.round(Math.min(width, height) * 0.078 * settings.fontSizeScale * layer.scale * beatBump);
   ctx.font = `800 ${baseFont}px "${settings.font}", sans-serif`;

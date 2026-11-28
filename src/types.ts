@@ -103,11 +103,18 @@ export interface MotionTemplate {
   layers: LayerItem[];
 }
 
+export interface LyricWordTiming {
+  text: string;
+  start: number; // absolute start time in seconds
+  end: number; // absolute end time in seconds
+}
+
 export interface LyricLine {
   id: string;
   time: number; // start time in seconds
   endTime?: number; // optional explicit end time (e.g. from blank LRC timestamp)
   text: string;
+  words?: LyricWordTiming[]; // optional per-word vocal timestamps (from AI Transcribe)
   presetOverride?: StylePresetId;
 }
 

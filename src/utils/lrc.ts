@@ -78,6 +78,11 @@ export function normalizeLyricsToZero(lines: LyricLine[], leadInSeconds = 0.2): 
       line.endTime !== undefined
         ? Number(Math.max(0, line.endTime - baseOffset).toFixed(2))
         : undefined,
+    words: line.words?.map((w) => ({
+      ...w,
+      start: Number(Math.max(0, w.start - baseOffset).toFixed(2)),
+      end: Number(Math.max(0, w.end - baseOffset).toFixed(2)),
+    })),
   }));
 }
 
@@ -90,6 +95,11 @@ export function shiftLyricsTime(lines: LyricLine[], deltaSeconds: number): Lyric
         line.endTime !== undefined
           ? Number(Math.max(0, line.endTime + deltaSeconds).toFixed(2))
           : undefined,
+      words: line.words?.map((w) => ({
+        ...w,
+        start: Number(Math.max(0, w.start + deltaSeconds).toFixed(2)),
+        end: Number(Math.max(0, w.end + deltaSeconds).toFixed(2)),
+      })),
     }))
     .sort((a, b) => a.time - b.time);
 }

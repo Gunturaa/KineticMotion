@@ -285,7 +285,22 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   };
 
   const handleLineChange = (id: string, patch: Partial<LyricLine>) => {
-    const next = lyrics.map((item) => (item.id === id ? { ...item, ...patch } : item));
+    const next = lyrics.map((item) => {
+      if (item.id !== id) return item;
+      const updated = { ...item, ...patch };
+      if (patch.text !== undefined) {
+        updated.words = undefined;
+      }
+      if (patch.time !== undefined && item.words && item.words.length > 0) {
+        const delta = patch.time - item.time;
+        updated.words = item.words.map((w) => ({
+          ...w,
+          start: Number(Math.max(0, w.start + delta).toFixed(2)),
+          end: Number(Math.max(0, w.end + delta).toFixed(2)),
+        }));
+      }
+      return updated;
+    });
     if (patch.time !== undefined) {
       next.sort((a, b) => a.time - b.time);
     }
