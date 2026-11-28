@@ -33,9 +33,8 @@
 - Deliberate Accent (Button / Text): `#C42912` (White text 5.72:1) / `#FF6B52` (6.96:1 on `#0C0C0E`)
 - Free Status: `#4ADE80` (11.22:1 on `#0C0C0E`)
 
-## Typography (Chosen for Editorial Motion Character)
-- **Display Headline:** `Syne` (700/800) paired with `Instrument Serif` (italic emphasis words) to give the page the voice of an editorial music/motion publication rather than generic SaaS sans-serif.
-- **Body & UI Controls:** `Plus Jakarta Sans` (400/500/600/700) for clear Indonesian legibility at small and medium sizes.
+## Typography (Clean & Restrained)
+- **Headlines, Brand Wordmark & Body:** `Plus Jakarta Sans` (400/500/600/700/800) with disciplined negative tracking (`-0.03em`) on headings for clean Indonesian legibility without flashy mixed-display gimmicks.
 - **Technical Readouts Only:** `JetBrains Mono` strictly for numeric specs (`9:16`, `1080p60`, `120 BPM`, timecodes, index markers), never for large headings or decorative eyebrows.
 
 ## Identity Motif & Rhythm (RHYTHM 3)

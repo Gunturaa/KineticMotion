@@ -115,7 +115,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         <header className="saas-page-header">
           <div>
             <h1>
-              Ruang kerja <em>proyek</em> kamu.
+              Ruang kerja proyek kamu.
             </h1>
             <p>
               {user

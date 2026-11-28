@@ -108,7 +108,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section className="saas-hero" aria-labelledby="hero-heading">
           <div className="saas-hero-copy">
             <h1 id="hero-heading" className="saas-hero-title">
-              Ubah lirik dan kode jadi video <em>kinetik</em> siap tayang.
+              Ubah lirik dan kode jadi video kinetik siap tayang.
             </h1>
 
             <p className="saas-hero-desc">
@@ -248,7 +248,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
         <section className="saas-ledger-section" aria-labelledby="ledger-heading">
           <div className="saas-ledger-intro">
             <h2 id="ledger-heading">
-              Dirancang seperti meja <em>editing</em>, bukan halaman brosur.
+              Dirancang seperti meja editing, bukan halaman brosur.
             </h2>
             <p>
               Setiap kontrol yang dibutuhkan untuk merapikan lirik, mengganti latar, dan merender
@@ -283,7 +283,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <div className="saas-section-head-split">
             <div>
               <h2 id="showcase-heading">
-                Pilihan template <em>langsung jalan</em> di kanvas.
+                Pilihan template langsung jalan di kanvas.
               </h2>
               <p>
                 Nyalakan pratinjau pada kartu mana saja atau buka langsung ke editor untuk

@@ -88,7 +88,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
         <header className="saas-page-header">
           <div>
             <h1>
-              Galeri {MOTION_TEMPLATES.length} template <em>siap pakai</em>.
+              Galeri {MOTION_TEMPLATES.length} template siap pakai.
             </h1>
             <p>
               Semua template bebas dipakai dan menerima background video, GIF animasi, PNG, atau

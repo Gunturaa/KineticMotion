@@ -46,10 +46,10 @@
 }
 
 .kinetic-brand-wordmark {
-  font-family: 'Syne', var(--font-ui);
-  font-size: 16px;
+  font-family: var(--font-ui);
+  font-size: 15px;
   font-weight: 800;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
 }
 
 .kinetic-brand-sub {
@@ -391,14 +391,14 @@
   padding-top: 36px;
 }
 
-/* Editorial Display Type Motif: Syne + Instrument Serif italic */
+/* Editorial Display Type: Clean Plus Jakarta Sans with disciplined tracking */
 .saas-hero-title,
 .saas-ledger-intro h2,
 .saas-section-head-split h2,
 .saas-page-header h1,
 .saas-closing-copy h2 {
-  font-family: 'Syne', var(--font-ui);
-  letter-spacing: -0.025em;
+  font-family: var(--font-ui);
+  letter-spacing: -0.03em;
   color: var(--s-ink);
   margin: 0;
 }
@@ -407,11 +407,8 @@
 .saas-ledger-intro h2 em,
 .saas-section-head-split h2 em,
 .saas-page-header h1 em {
-  font-family: 'Instrument Serif', Georgia, serif;
-  font-style: italic;
-  font-weight: 400;
+  font-style: normal;
   color: var(--s-accent-ink);
-  letter-spacing: 0;
 }
 
 /* BAND 1: ASYMMETRIC HERO (7:5) */
@@ -429,8 +426,8 @@
 }
 
 .saas-hero-title {
-  font-size: clamp(36px, 5vw, 60px);
-  line-height: 1.04;
+  font-size: clamp(32px, 4.2vw, 50px);
+  line-height: 1.12;
   font-weight: 800;
 }
 
@@ -660,8 +657,8 @@
 }
 
 .saas-ledger-intro h2 {
-  font-size: clamp(26px, 3.2vw, 38px);
-  line-height: 1.12;
+  font-size: clamp(24px, 2.8vw, 34px);
+  line-height: 1.18;
   font-weight: 800;
 }
 
@@ -737,8 +734,8 @@
 }
 
 .saas-section-head-split h2 {
-  font-size: clamp(26px, 3vw, 36px);
-  line-height: 1.12;
+  font-size: clamp(24px, 2.6vw, 32px);
+  line-height: 1.18;
   font-weight: 800;
   margin-bottom: 8px;
 }
@@ -989,8 +986,8 @@
 }
 
 .saas-page-header h1 {
-  font-size: clamp(28px, 3.4vw, 40px);
-  line-height: 1.1;
+  font-size: clamp(26px, 3vw, 36px);
+  line-height: 1.16;
   font-weight: 800;
   margin-bottom: 10px;
 }
