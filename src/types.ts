@@ -16,7 +16,13 @@ export type StylePresetId =
   | 'json-api'
   | 'build-log'
   | 'notebook-cell'
-  | 'spotify-lyrics';
+  | 'spotify-lyrics'
+  | 'echo-stack'
+  | 'neon-outline'
+  | 'shutter-bands'
+  | 'corner-frames'
+  | 'one-bit-dither'
+  | 'aurora-gradient';
 
 export type TemplateCategory = 'coding' | 'kinetic';
 

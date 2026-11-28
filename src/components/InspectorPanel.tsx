@@ -75,6 +75,12 @@ const PRESETS: { id: StylePresetId; name: string }[] = [
   { id: 'build-log', name: 'CI Build Runner' },
   { id: 'notebook-cell', name: 'macOS Jupyter Cell' },
   { id: 'spotify-lyrics', name: 'Spotify Camera Lyrics' },
+  { id: 'echo-stack', name: 'Echo Stack Type (OM)' },
+  { id: 'neon-outline', name: 'Neon Outline Type (OM)' },
+  { id: 'shutter-bands', name: 'Shutter Bands (OM)' },
+  { id: 'corner-frames', name: 'Corner Frames HUD (OM)' },
+  { id: 'one-bit-dither', name: 'One-Bit Dither (OM)' },
+  { id: 'aurora-gradient', name: 'Aurora Gradient (OM)' },
   { id: 'collage-whip', name: 'Collage Whip-Pan' },
   { id: 'pop-starburst', name: 'Pop-Punk Starburst' },
   { id: 'polaroid-cinema', name: 'Polaroid Cinema' },
@@ -235,7 +241,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 className={templateFilter === 'kinetic' ? 'is-active' : ''}
                 onClick={() => setTemplateFilter('kinetic')}
               >
-                Kinetic
+                Kinetic ({MOTION_TEMPLATES.filter((t) => t.category === 'kinetic').length})
               </button>
             </div>
 

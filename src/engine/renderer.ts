@@ -14,6 +14,12 @@ import {
   renderExtendedCodingPreset,
 } from './codeRenderers';
 import {
+  getOpenMotionBackground,
+  isOpenMotionLightBg,
+  isOpenMotionPreset,
+  renderOpenMotionPreset,
+} from './openMotionRenderers';
+import {
   applyPostProcessingFx,
   drawVideoLayer,
   drawVisualizerLayer,
@@ -2279,6 +2285,8 @@ function drawBackgroundLayer(input: RenderFrameInput, layer: LayerItem, activeId
     bg = '#050608';
   } else if (isExtendedCodingPreset(preset)) {
     bg = getExtendedCodingBackground(preset);
+  } else if (isOpenMotionPreset(preset)) {
+    bg = getOpenMotionBackground(preset, activeIdx);
   } else if (preset === 'polaroid-cinema') {
     bg = '#F8F8F6';
   } else if (preset === 'chat-os-pop') {
@@ -2348,7 +2356,8 @@ function renderInstrumentalInterlude(
   const isLight =
     preset === 'swiss-kinetic' ||
     preset === 'macos-finder' ||
-    preset === 'notebook-cell';
+    preset === 'notebook-cell' ||
+    isOpenMotionLightBg(preset, 0);
   const dotColor = isLight ? palette.textOnLight : palette.textOnDark;
   const baseR = Math.max(7, Math.round(Math.min(width, height) * 0.011));
   const gap = baseR * 4.2;
@@ -2496,6 +2505,8 @@ export function renderFrame(input: RenderFrameInput): void {
             default:
               if (isExtendedCodingPreset(preset)) {
                 renderExtendedCodingPreset(preset, input, layer, activeIdx, lineElapsed, lineDuration);
+              } else if (isOpenMotionPreset(preset)) {
+                renderOpenMotionPreset(preset, input, layer, activeIdx, lineElapsed, lineDuration);
               }
               break;
           }
