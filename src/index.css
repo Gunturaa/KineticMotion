@@ -2539,6 +2539,35 @@ select:disabled {
   font-size: 12px;
 }
 
+.export-progress-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.export-progress-track {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.export-progress-fill {
+  height: 100%;
+  background: var(--accent-grad);
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.export-cancel-btn {
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
 .brand-short {
   display: none;
 }

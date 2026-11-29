@@ -38,7 +38,15 @@ const AdminPage = lazy(() =>
 const LegalPage = lazy(() =>
   import('./components/saas/LegalPage').then((m) => ({ default: m.LegalPage }))
 );
+const ServerRenderPage = lazy(() =>
+  import('./components/render/ServerRenderPage').then((m) => ({ default: m.ServerRenderPage }))
+);
 import { checkIsCurrentUserAdmin, trackEvent } from './lib/analytics';
+import {
+  detectServerRenderCapabilities,
+  runInstaBoxServerRender,
+  ServerRenderCapabilities,
+} from './lib/serverRender';
 import {
   guessTrackFromFilename,
   LrclibResult,
@@ -162,6 +170,17 @@ function readInitialTheme(): SaasTheme {
 }
 
 export const App: React.FC = () => {
+  if (typeof window !== 'undefined' && window.location.pathname === '/__render') {
+    return (
+      <Suspense fallback={null}>
+        <ServerRenderPage />
+      </Suspense>
+    );
+  }
+  return <StudioApp />;
+};
+
+const StudioApp: React.FC = () => {
   const savedBoot = useMemo(() => loadProjectFromLocalStorage(), []);
   const [route, setRoute] = useState<SaasRoute>(() =>
     typeof window !== 'undefined' ? resolveRouteFromPathname(window.location.pathname) : '/'
@@ -224,6 +243,14 @@ export const App: React.FC = () => {
   const [exportHasAudio, setExportHasAudio] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [hasMp4Server, setHasMp4Server] = useState<boolean>(false);
+  const [serverRenderCaps, setServerRenderCaps] = useState<ServerRenderCapabilities>({
+    available: false,
+    mode: 'none',
+    directOrigin: '',
+    maxClipDurationSec: 180,
+    maxUploadBytes: 150 * 1024 * 1024,
+  });
+  const cancelServerRenderRef = useRef<(() => Promise<void>) | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>('stage');
 
   // Supabase Auth & Cloud Project state
@@ -334,7 +361,7 @@ export const App: React.FC = () => {
     return () => subscription.unsubscribe();
   }, []);
 
-  // Detect whether local/InstaBox ffmpeg MP4 server is available (static hosts like Vercel won't have /api/health)
+  // Detect whether InstaBox server render or local ffmpeg MP4 server is available
   useEffect(() => {
     let cancelled = false;
     fetch('/api/health')
@@ -348,6 +375,10 @@ export const App: React.FC = () => {
         }
       })
       .catch(() => {});
+
+    void detectServerRenderCapabilities().then((caps) => {
+      if (!cancelled) setServerRenderCaps(caps);
+    });
     return () => {
       cancelled = true;
     };
@@ -1159,26 +1190,107 @@ export const App: React.FC = () => {
     return () => cancelAnimationFrame(rafId);
   }, [audioUrl, clipEnd, clipStart, duration, isExporting, layers, lyrics, route, selectedLayerId, settings, trimOpen]);
 
+  const handleCancelExport = useCallback(async () => {
+    if (cancelServerRenderRef.current) {
+      await cancelServerRenderRef.current();
+      cancelServerRenderRef.current = null;
+    }
+  }, []);
+
   const handleStartExport = async () => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
     setExportError(null);
     if (exportUrl) {
       URL.revokeObjectURL(exportUrl);
       setExportUrl(null);
     }
 
+    const { fps, resolution, format } = settings.exportConfig;
+    const isWebmExplicit = format === 'webm';
+
+    // PRIMARY PATH: Full deterministic server-side rendering on InstaBox (no MediaRecorder, no device lag)
+    if (serverRenderCaps.available && !isWebmExplicit) {
+      trackEvent('export_start', '/editor', {
+        lang,
+        theme: saasTheme,
+        meta: { format, resolution, fps, templateId: settings.templateId, engine: 'instabox' },
+      });
+      setTrimOpen(false);
+      setIsExporting(true);
+      setExportProgress(0.01);
+      setExportStatusText(
+        lang === 'en' ? 'Preparing InstaBox server render...' : 'Menyiapkan render server InstaBox...'
+      );
+      cancelServerRenderRef.current = null;
+
+      try {
+        const result = await runInstaBoxServerRender({
+          capabilities: serverRenderCaps,
+          settings,
+          lyrics,
+          layers,
+          clipStart,
+          clipEnd,
+          duration,
+          audioFile: audioFileRef.current,
+          mediaFilesByLayerId: mediaFilesByLayerIdRef.current,
+          onProgress: (prog, msg) => {
+            setExportProgress(prog);
+            setExportStatusText(msg);
+          },
+          onJobCreated: (cancelFn) => {
+            cancelServerRenderRef.current = cancelFn;
+          },
+        });
+
+        trackEvent('export_complete', '/editor', {
+          lang,
+          theme: saasTheme,
+          meta: { format: result.ext, resolution, fps, engine: 'instabox' },
+        });
+        setExportExt(result.ext);
+        setExportHasAudio(result.hasAudio);
+        setExportUrl(URL.createObjectURL(result.blob));
+        setExportStatusText(null);
+        setIsExporting(false);
+        setExportProgress(1);
+        cancelServerRenderRef.current = null;
+        return;
+      } catch (serverErr) {
+        cancelServerRenderRef.current = null;
+        const errMsg = serverErr instanceof Error ? serverErr.message : 'Server render gagal.';
+        // If user cancelled explicitly, stop without falling back to browser recorder
+        if (errMsg.toLowerCase().includes('batal') || errMsg.toLowerCase().includes('cancel')) {
+          setIsExporting(false);
+          setExportStatusText(null);
+          setExportError(errMsg);
+          return;
+        }
+        // Otherwise fall back to legacy browser MediaRecorder export during transition
+        setExportStatusText(
+          lang === 'en'
+            ? 'InstaBox unavailable, using browser fallback...'
+            : 'Server InstaBox tidak tersedia, beralih ke mode browser...'
+        );
+      }
+    }
+
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      setIsExporting(false);
+      return;
+    }
+
     if (typeof MediaRecorder === 'undefined') {
+      setIsExporting(false);
       setExportError(STUDIO_COPY[lang].app.mediaRecorderUnsupported);
       return;
     }
 
     try {
-      const { fps, resolution, format } = settings.exportConfig;
       trackEvent('export_start', '/editor', {
         lang,
         theme: saasTheme,
-        meta: { format, resolution, fps, templateId: settings.templateId },
+        meta: { format, resolution, fps, templateId: settings.templateId, engine: 'browser' },
       });
       const targetDims = getExportDimensions(settings.aspectRatio, resolution);
       canvas.width = targetDims.width;
@@ -1765,6 +1877,8 @@ export const App: React.FC = () => {
           exportExt={exportExt}
           exportHasAudio={exportHasAudio}
           exportError={exportError}
+          serverRenderAvailable={serverRenderCaps.available}
+          onCancelExport={serverRenderCaps.available ? handleCancelExport : undefined}
           onChangeSettings={(patch) => setSettings((s) => ({ ...s, ...patch }))}
           onChangeFx={(patch: Partial<PostFxSettings>) =>
             setSettings((s) => ({ ...s, fx: { ...s.fx, ...patch } }))

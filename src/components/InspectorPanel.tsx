@@ -52,6 +52,8 @@ interface InspectorPanelProps {
   exportExt: string;
   exportHasAudio: boolean;
   exportError: string | null;
+  serverRenderAvailable?: boolean;
+  onCancelExport?: () => void;
   onChangeSettings: (patch: Partial<ProjectSettings>) => void;
   onChangeFx: (patch: Partial<PostFxSettings>) => void;
   onApplyTemplate: (template: MotionTemplate) => void;
@@ -130,6 +132,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   exportExt,
   exportHasAudio,
   exportError,
+  serverRenderAvailable = false,
+  onCancelExport,
   onChangeSettings,
   onChangeFx,
   onApplyTemplate,
@@ -1404,6 +1408,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 } (${settings.exportConfig.resolution} ${settings.exportConfig.fps}fps)`}
           </span>
         </button>
+
+        {isExporting && (
+          <div className="export-progress-wrap" role="progressbar" aria-valuenow={Math.round(exportProgress * 100)} aria-valuemin={0} aria-valuemax={100}>
+            <div className="export-progress-track">
+              <div className="export-progress-fill" style={{ width: `${Math.max(2, Math.min(100, Math.round(exportProgress * 100)))}%` }} />
+            </div>
+            {serverRenderAvailable && onCancelExport && (
+              <button type="button" className="btn-ghost export-cancel-btn" onClick={onCancelExport}>
+                {lang === 'en' ? 'Cancel' : 'Batal'}
+              </button>
+            )}
+          </div>
+        )}
 
         {exportError && (
           <p className="export-error" role="alert">
