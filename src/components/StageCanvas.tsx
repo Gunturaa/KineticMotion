@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { isGifAsset } from '../engine/gifDecoder';
+import { AppLang, STUDIO_COPY } from '../lib/i18n';
 import {
   ASPECT_DIMENSIONS,
   AspectRatioId,
@@ -17,16 +18,8 @@ import { WaveformTimeline } from './WaveformTimeline';
 
 export type ClipMode = 'lyrics' | 'full' | 'custom';
 
-const QUICK_CROP_CHIPS: { id: MediaCropRatio; label: string }[] = [
-  { id: 'original', label: 'Asli' },
-  { id: '1:1', label: '1:1' },
-  { id: '4:5', label: '4:5' },
-  { id: '16:9', label: '16:9' },
-  { id: '9:16', label: '9:16' },
-  { id: 'circle', label: 'Bulat' },
-];
-
 interface StageCanvasProps {
+  lang?: AppLang;
   canvasRef: React.RefObject<HTMLCanvasElement>;
   aspectRatio: AspectRatioId;
   beatMode: BeatMode;
@@ -68,6 +61,7 @@ interface StageCanvasProps {
 }
 
 export const StageCanvas: React.FC<StageCanvasProps> = ({
+  lang = 'id',
   canvasRef,
   aspectRatio,
   beatMode,
@@ -107,6 +101,15 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   onSelectLayer,
   onUpdateLayer,
 }) => {
+  const t = STUDIO_COPY[lang].stage;
+  const quickCropChips: { id: MediaCropRatio; label: string }[] = [
+    { id: 'original', label: t.cropOriginal },
+    { id: '1:1', label: '1:1' },
+    { id: '4:5', label: '4:5' },
+    { id: '16:9', label: '16:9' },
+    { id: '9:16', label: '9:16' },
+    { id: 'circle', label: t.cropCircle },
+  ];
   const dims = ASPECT_DIMENSIONS[aspectRatio];
   const [isDragOver, setIsDragOver] = useState(false);
   const [gizmoMode, setGizmoMode] = useState<GizmoEditMode>('transform');
@@ -164,18 +167,18 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
   const clipModeLabel =
     clipMode === 'custom'
-      ? `Reff ${clipLenSec.toFixed(1)}s`
+      ? t.clipCustom(clipLenSec.toFixed(1))
       : clipMode === 'lyrics'
-      ? 'Ikuti Lirik'
-      : 'Full Audio';
+      ? t.clipLyrics
+      : t.clipFull;
 
   const trackViewStart = trimOpen ? 0 : clipStart;
   const trackViewEnd = trimOpen ? Math.max(1, duration) : clipEnd;
 
   return (
-    <main className="stage-panel" aria-label="Kanvas Preview">
+    <main className="stage-panel" aria-label={t.panelAria}>
       <div className="stage-topbar">
-        <div className="ratio-group" role="group" aria-label="Rasio Kanvas">
+        <div className="ratio-group" role="group" aria-label={t.ratioAria}>
           {(Object.keys(ASPECT_DIMENSIONS) as AspectRatioId[]).map((ratio) => (
             <button
               key={ratio}
@@ -191,49 +194,49 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
         <div className="stage-hint">
           {isLayerEditable && selectedLayer
-            ? `${selectedLayer.name}: tarik sudut (Zoom), atas (Putar), tengah (${gizmoMode === 'crop' ? 'Geser Crop' : 'Pindah'})`
-            : 'Drag & drop gambar, GIF, atau video (.mp4) ke kanvas'}
+            ? t.hintLayer(selectedLayer.name, gizmoMode === 'crop')
+            : t.hintDrop}
         </div>
 
         <div className="beat-controls-inline">
-          <div className="beat-mode-group cam-mode-group" role="group" aria-label="Mode Kamera Lirik">
+          <div className="beat-mode-group cam-mode-group" role="group" aria-label={t.cameraAria}>
             <button
               type="button"
               className={`beat-mode-btn ${cameraMode === 'line' ? 'is-active' : ''}`}
               onClick={() => onCameraModeChange('line')}
               disabled={isExporting}
-              title="Kamera bergerak mengikuti pergantian kalimat"
+              title={t.cameraLineTitle}
             >
-              Kalimat
+              {t.cameraLine}
             </button>
             <button
               type="button"
               className={`beat-mode-btn ${cameraMode === 'word' ? 'is-active' : ''}`}
               onClick={() => onCameraModeChange('word')}
               disabled={isExporting}
-              title="Kamera zoom & mengikuti setiap kata satu per satu"
+              title={t.cameraWordTitle}
             >
-              Per Kata
+              {t.cameraWord}
             </button>
           </div>
 
-          <div className="beat-mode-group" role="group" aria-label="Mode Beat">
+          <div className="beat-mode-group" role="group" aria-label={t.beatAria}>
             <button
               type="button"
               className={`beat-mode-btn ${beatMode === 'none' ? 'is-active' : ''}`}
               onClick={() => onBeatModeChange('none')}
               disabled={isExporting}
             >
-              No Beat
+              {t.beatNone}
             </button>
             <button
               type="button"
               className={`beat-mode-btn ${beatMode === 'audio' ? 'is-active' : ''}`}
               onClick={() => onBeatModeChange('audio')}
               disabled={isExporting}
-              title={hasAudio ? 'Ikuti bass & kick musik asli' : 'Upload audio dulu agar beat mengikuti musik'}
+              title={hasAudio ? t.beatAudioTitleReady : t.beatAudioTitleEmpty}
             >
-              Musik
+              {t.beatAudio}
             </button>
             <button
               type="button"
@@ -241,11 +244,11 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               onClick={() => onBeatModeChange('bpm')}
               disabled={isExporting}
             >
-              BPM
+              {t.beatBpm}
             </button>
           </div>
 
-          <div className="beat-meter" aria-label="Indikator Audio Beat">
+          <div className="beat-meter" aria-label={t.beatMeterAria}>
             <span className="beat-label">BEAT</span>
             <div className="beat-track">
               <div
@@ -275,6 +278,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           {/* CapCut-Style Direct Visual Transform & Crop Gizmo */}
           {selectedLayer && isLayerEditable && isLayerVisibleNow && !isExporting && (
             <CanvasTransformGizmo
+              lang={lang}
               layer={selectedLayer}
               aspectRatio={aspectRatio}
               mediaAspect={selectedLayerAspect}
@@ -286,24 +290,22 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
           {isDragOver && (
             <div className="drop-overlay" role="status">
-              <strong>Lepas gambar, GIF, atau video di sini</strong>
-              <span>Tambah sebagai layer baru di posisi ini</span>
+              <strong>{t.dropTitle}</strong>
+              <span>{t.dropSub}</span>
             </div>
           )}
 
           {isSyncMode && (
             <div className="sync-overlay" role="status">
-              <span>TAP-TO-SYNC AKTIF: Tekan SPACE sesuai beat</span>
-              <strong>
-                Baris {Math.min(syncPointer + 1, totalLines)} / {totalLines}
-              </strong>
+              <span>{t.syncBanner}</span>
+              <strong>{t.syncLineCount(Math.min(syncPointer + 1, totalLines), totalLines)}</strong>
             </div>
           )}
 
           {isExporting && (
             <div className="export-overlay" role="status">
-              <span>MEREKAM VIDEO...</span>
-              <small>Jangan tutup tab sampai selesai</small>
+              <span>{t.recordingTitle}</span>
+              <small>{t.recordingSub}</small>
             </div>
           )}
         </div>
@@ -311,25 +313,25 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       {/* CapCut-Style Direct Visual Toolbar for Selected Layer */}
       {selectedLayer && isLayerEditable && !isExporting && (
-        <div className="canvas-quickbar" role="toolbar" aria-label={`Aksi Cepat ${selectedLayer.name}`}>
+        <div className="canvas-quickbar" role="toolbar" aria-label={t.quickbarAria(selectedLayer.name)}>
           <div className="quickbar-group">
             <span className="quickbar-layer-tag">{selectedLayer.name}</span>
 
             {isMediaLayer && (
-              <div className="beat-mode-group cam-mode-group" role="group" aria-label="Mode Manipulasi Kanvas">
+              <div className="beat-mode-group cam-mode-group" role="group" aria-label={t.gizmoModeAria}>
                 <button
                   type="button"
                   className={`beat-mode-btn ${gizmoMode === 'transform' ? 'is-active' : ''}`}
                   onClick={() => setGizmoMode('transform')}
                 >
-                  Transform
+                  {t.transform}
                 </button>
                 <button
                   type="button"
                   className={`beat-mode-btn ${gizmoMode === 'crop' ? 'is-active' : ''}`}
                   onClick={() => setGizmoMode('crop')}
                 >
-                  Crop
+                  {t.crop}
                 </button>
               </div>
             )}
@@ -340,7 +342,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
                 className="btn-tool-chip is-highlight"
                 onClick={() => onSeek(selectedLayer.startTime ?? clipStart)}
               >
-                Lompat ke Layer ({formatTime(selectedLayer.startTime ?? clipStart)})
+                {t.jumpToLayer(formatTime(selectedLayer.startTime ?? clipStart))}
               </button>
             )}
           </div>
@@ -348,7 +350,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           <div className="quickbar-group">
             {gizmoMode === 'crop' && isMediaLayer ? (
               <>
-                {QUICK_CROP_CHIPS.map((c) => (
+                {quickCropChips.map((c) => (
                   <button
                     key={c.id}
                     type="button"
@@ -370,7 +372,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
                     })
                   }
                 >
-                  Reset
+                  {t.reset}
                 </button>
               </>
             ) : (
@@ -383,7 +385,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
                       scale: Number(Math.max(0.25, selectedLayer.scale - 0.1).toFixed(2)),
                     })
                   }
-                  aria-label="Perkecil layer"
+                  aria-label={t.scaleDownAria}
                 >
                   −
                 </button>
@@ -396,7 +398,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
                       scale: Number(Math.min(2.5, selectedLayer.scale + 0.1).toFixed(2)),
                     })
                   }
-                  aria-label="Perbesar layer"
+                  aria-label={t.scaleUpAria}
                 >
                   +
                 </button>
@@ -404,7 +406,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
                   <button
                     type="button"
                     className="btn-tool-chip"
-                    title="Klik untuk ganti kecepatan putar GIF/Video"
+                    title={t.speedTitle}
                     onClick={() => {
                       const speeds = [0.5, 0.75, 1, 1.25, 1.5, 2];
                       const cur = selectedLayer.playbackSpeed ?? 1;
@@ -422,7 +424,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
                     onUpdateLayer(selectedLayer.id, { x: 0, y: 0, scale: 1, rotation: 0 })
                   }
                 >
-                  Reset
+                  {t.reset}
                 </button>
               </>
             )}
@@ -431,9 +433,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               type="button"
               className="btn-tool-chip"
               onClick={() => onSelectLayer(null)}
-              title="Sembunyikan kotak gizmo untuk preview bersih"
+              title={t.doneTitle}
             >
-              Selesai
+              {t.done}
             </button>
           </div>
         </div>
@@ -441,9 +443,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
       {/* Collapsible Trim Reff (In / Out) Strip */}
       {trimOpen && (
-        <div className="trim-strip" role="region" aria-label="Pengaturan Rentang Potong Reff">
+        <div className="trim-strip" role="region" aria-label={t.trimRegionAria}>
           <div className="trim-strip-info">
-            <span className="trim-strip-title">POTONG REFF</span>
+            <span className="trim-strip-title">{t.trimTitle}</span>
             <span className="trim-strip-range">
               {formatTime(clipStart)} - {formatTime(clipEnd)} ({clipLenSec.toFixed(1)}s)
             </span>
@@ -455,25 +457,25 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               className="btn-tool-chip is-highlight"
               onClick={onSetTrimStartHere}
               disabled={isExporting}
-              title="Jadikan posisi playhead sekarang sebagai awal reff"
+              title={t.trimSetStartTitle}
             >
-              Set Mulai ({formatTime(currentTime)})
+              {t.trimSetStart(formatTime(currentTime))}
             </button>
             <button
               type="button"
               className="btn-tool-chip is-highlight"
               onClick={onSetTrimEndHere}
               disabled={isExporting}
-              title="Jadikan posisi playhead sekarang sebagai akhir reff"
+              title={t.trimSetEndTitle}
             >
-              Set Selesai
+              {t.trimSetEnd}
             </button>
             <button
               type="button"
               className="btn-tool-chip"
               onClick={() => onSetTrimLength(15)}
               disabled={isExporting}
-              title="Set durasi 15 detik dari titik mulai"
+              title={t.trim15Title}
             >
               15s
             </button>
@@ -482,7 +484,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               className="btn-tool-chip"
               onClick={() => onSetTrimLength(30)}
               disabled={isExporting}
-              title="Set durasi 30 detik dari titik mulai"
+              title={t.trim30Title}
             >
               30s
             </button>
@@ -492,7 +494,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               onClick={onResetTrim}
               disabled={isExporting}
             >
-              Reset
+              {t.reset}
             </button>
             <button
               type="button"
@@ -500,7 +502,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
               onClick={onToggleTrimOpen}
               disabled={isExporting}
             >
-              Pakai
+              {t.trimApply}
             </button>
           </div>
         </div>
@@ -510,6 +512,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
         <div className="transport-waveform-slot">
           <div className="timeline-stack">
             <WaveformTimeline
+              lang={lang}
               peaks={waveformPeaks}
               lyrics={lyrics}
               currentTime={currentTime}
@@ -527,6 +530,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
 
             {/* CapCut-Style Draggable Duration Bars for Media Layers (GIF / Image / Video / EQ) */}
             <LayerTimelineTracks
+              lang={lang}
               layers={layers}
               selectedLayerId={selectedLayer?.id ?? null}
               viewStart={trackViewStart}
@@ -545,7 +549,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             className="btn-play"
             onClick={onTogglePlay}
             disabled={isExporting}
-            aria-label={isPlaying ? 'Jeda' : 'Putar'}
+            aria-label={isPlaying ? t.pauseAria : t.playAria}
           >
             {isPlaying ? <PauseIcon size={16} /> : <PlayIcon size={16} />}
           </button>
@@ -563,9 +567,9 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             className={`btn-ghost trim-toggle-btn ${trimOpen || clipMode === 'custom' ? 'is-active' : ''}`}
             onClick={onToggleTrimOpen}
             disabled={isExporting}
-            title="Pilih rentang awal dan akhir (khusus reff) pada lagu"
+            title={t.trimToggleTitle}
           >
-            {trimOpen ? 'Tutup Potong' : 'Potong Reff'}
+            {trimOpen ? t.trimClose : t.trimOpen}
           </button>
 
           <button
@@ -575,10 +579,10 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             disabled={isExporting}
             title={
               clipMode === 'custom'
-                ? `Mode Rentang Reff (${formatTime(clipStart)} - ${formatTime(clipEnd)}). Klik untuk ganti ke Ikuti Lirik / Full Audio.`
+                ? t.clipCustomTitle(formatTime(clipStart), formatTime(clipEnd))
                 : clipMode === 'lyrics'
-                ? 'Durasi otomatis mengikuti timestamp lirik. Klik untuk ubah ke Full Audio.'
-                : `Durasi penuh (${formatTime(duration)}). Klik untuk ikuti timestamp lirik.`
+                ? t.clipLyricsTitle
+                : t.clipFullTitle(formatTime(duration))
             }
           >
             {clipModeLabel}

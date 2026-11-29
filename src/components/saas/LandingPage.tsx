@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { AppLang, UI_COPY } from '../../lib/i18n';
+import { AppLang, getTemplateDescription, UI_COPY } from '../../lib/i18n';
 import { MOTION_TEMPLATES } from '../../templates';
 import type { CameraFollowMode, MotionTemplate } from '../../types';
 import { BrandLogo } from '../BrandLogo';
@@ -310,7 +310,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                     <span className="saas-mono-spec">{flagshipTemplate.bpm} BPM</span>
                   </div>
                   <h3>{flagshipTemplate.name}</h3>
-                  <p>{flagshipTemplate.description}</p>
+                  <p>{getTemplateDescription(flagshipTemplate.id, flagshipTemplate.description, lang)}</p>
                   <div className="saas-card-btn-row">
                     <button
                       type="button"
@@ -364,7 +364,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         </span>
                       </div>
                       <h3>{tpl.name}</h3>
-                      <p>{tpl.description}</p>
+                      <p>{getTemplateDescription(tpl.id, tpl.description, lang)}</p>
                       <div className="saas-card-btn-row">
                         <button
                           type="button"

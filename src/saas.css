@@ -31,24 +31,37 @@
   fill: #d92e14;
 }
 
-/* Dark theme & Studio header: sleek rounded-square app icon badge (Concept 1 right) */
+/* Dark theme & Studio dark header: sleek rounded-square app icon badge */
 .saas-page-shell[data-theme='dark'] .kinetic-logo-badge,
-.studio-shell .kinetic-logo-badge,
+.studio-shell[data-theme='dark'] .kinetic-logo-badge,
 .kinetic-brand-lockup.is-boxed .kinetic-logo-badge {
-  fill: #141418;
-  stroke: #2c2c36;
+  fill: #14141b;
+  stroke: #2c2c38;
 }
 
 .saas-page-shell[data-theme='dark'] .kinetic-logo-ink,
-.studio-shell .kinetic-logo-ink,
+.studio-shell[data-theme='dark'] .kinetic-logo-ink,
 .kinetic-brand-lockup.is-boxed .kinetic-logo-ink {
-  fill: #f4f2ec;
+  fill: #f5f4f0;
 }
 
 .saas-page-shell[data-theme='dark'] .kinetic-logo-accent,
-.studio-shell .kinetic-logo-accent,
+.studio-shell[data-theme='dark'] .kinetic-logo-accent,
 .kinetic-brand-lockup.is-boxed .kinetic-logo-accent {
-  fill: #e0341a;
+  fill: #e53a1e;
+}
+
+.studio-shell[data-theme='light'] .kinetic-logo-badge {
+  fill: #ffffff;
+  stroke: #d5cec2;
+}
+
+.studio-shell[data-theme='light'] .kinetic-logo-ink {
+  fill: #141311;
+}
+
+.studio-shell[data-theme='light'] .kinetic-logo-accent {
+  fill: #c42912;
 }
 
 .kinetic-brand-text {
@@ -81,34 +94,36 @@
   gap: 10px;
   background: transparent;
   border: none;
-  padding: 4px 6px 4px 0;
+  padding: 4px 8px 4px 0;
   color: inherit;
-  border-radius: 6px;
+  border-radius: 8px;
+  transition: opacity 0.16s ease;
 }
 
-.studio-brand-home-btn:hover h1 {
-  color: #ffffff;
+.studio-brand-home-btn:hover {
+  opacity: 0.88;
 }
 
 .editor-nav-links {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  margin-left: 8px;
-  padding-left: 12px;
+  gap: 2px;
+  margin-left: 6px;
+  padding-left: 14px;
   border-left: 1px solid var(--border-subtle);
 }
 
 .editor-nav-links button {
   min-height: 32px;
-  padding: 0 10px;
-  border-radius: 6px;
+  padding: 0 11px;
+  border-radius: 8px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .editor-nav-links button:hover {

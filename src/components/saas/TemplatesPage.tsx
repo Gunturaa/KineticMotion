@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { AppLang, UI_COPY } from '../../lib/i18n';
+import { AppLang, getTemplateDescription, UI_COPY } from '../../lib/i18n';
 import { MOTION_TEMPLATES } from '../../templates';
 import type { AspectRatioId, MotionTemplate } from '../../types';
 import { SaasNavbar, SaasTheme } from './SaasNavbar';
@@ -218,7 +218,7 @@ export const TemplatesPage: React.FC<TemplatesPageProps> = ({
                       </span>
                     </div>
                     <h3>{tpl.name}</h3>
-                    <p>{tpl.description}</p>
+                    <p>{getTemplateDescription(tpl.id, tpl.description, lang)}</p>
                     <div className="saas-card-btn-row">
                       <button
                         type="button"

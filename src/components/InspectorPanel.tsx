@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { isGifAsset } from '../engine/gifDecoder';
+import { AppLang, getTemplateDescription, STUDIO_COPY } from '../lib/i18n';
 import { MOTION_TEMPLATES } from '../templates';
 import {
   BeatMode,
@@ -36,6 +37,7 @@ import {
 type InspectorTab = 'templates' | 'layers' | 'style';
 
 interface InspectorPanelProps {
+  lang?: AppLang;
   settings: ProjectSettings;
   layers: LayerItem[];
   selectedLayerId: string | null;
@@ -102,12 +104,7 @@ const FONTS: LyricFontId[] = [
   'JetBrains Mono',
 ];
 
-const ZOOM_MODES: { id: ImageZoomMode; label: string }[] = [
-  { id: 'beat-pump', label: 'Beat Zoom In / Out' },
-  { id: 'zoom-in', label: 'Smooth Zoom In + Beat' },
-  { id: 'zoom-out', label: 'Smooth Zoom Out + Beat' },
-  { id: 'static', label: 'Diam (Tanpa Zoom)' },
-];
+const ZOOM_MODE_IDS: ImageZoomMode[] = ['beat-pump', 'zoom-in', 'zoom-out', 'static'];
 
 const VIS_STYLES: { id: VisualizerStyle; label: string }[] = [
   { id: 'bars', label: 'Spectrum Bars' },
@@ -115,16 +112,10 @@ const VIS_STYLES: { id: VisualizerStyle; label: string }[] = [
   { id: 'ring', label: 'Circular Ring' },
 ];
 
-const CROP_RATIOS: { id: MediaCropRatio; label: string }[] = [
-  { id: 'original', label: 'Asli (Tanpa Potong)' },
-  { id: '1:1', label: '1:1 Kotak' },
-  { id: '4:5', label: '4:5 Portrait' },
-  { id: '16:9', label: '16:9 Landscape' },
-  { id: '9:16', label: '9:16 Reels' },
-  { id: 'circle', label: 'Lingkaran' },
-];
+const CROP_RATIO_IDS: MediaCropRatio[] = ['original', '1:1', '4:5', '16:9', '9:16', 'circle'];
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  lang = 'id',
   settings,
   layers,
   selectedLayerId,
@@ -152,6 +143,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onClearLayerAsset,
   onStartExport,
 }) => {
+  const t = STUDIO_COPY[lang].inspector;
   const [activeTab, setActiveTab] = useState<InspectorTab>('templates');
   const [templateFilter, setTemplateFilter] = useState<'all' | 'coding' | 'kinetic'>('all');
   const [dragLayerId, setDragLayerId] = useState<string | null>(null);
@@ -188,8 +180,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   };
 
   return (
-    <aside className="panel panel-right" aria-label="Template, Layer, dan Gaya">
-      <div className="inspector-tabs" role="tablist" aria-label="Mode Inspector">
+    <aside className="panel panel-right" aria-label={t.panelAria}>
+      <div className="inspector-tabs" role="tablist" aria-label={t.tabsAria}>
         <button
           type="button"
           role="tab"
@@ -197,7 +189,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className={activeTab === 'templates' ? 'is-active' : ''}
           onClick={() => setActiveTab('templates')}
         >
-          Template
+          {t.tabTemplates}
         </button>
         <button
           type="button"
@@ -206,7 +198,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className={activeTab === 'layers' ? 'is-active' : ''}
           onClick={() => setActiveTab('layers')}
         >
-          Layer ({layers.length})
+          {t.tabLayers(layers.length)}
         </button>
         <button
           type="button"
@@ -215,7 +207,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className={activeTab === 'style' ? 'is-active' : ''}
           onClick={() => setActiveTab('style')}
         >
-          FX & Style
+          {t.tabStyle}
         </button>
       </div>
 
@@ -223,35 +215,35 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {activeTab === 'templates' && (
           <div className="panel-section">
             <div className="section-head">
-              <h2>Pilih Template Motion</h2>
+              <h2>{t.chooseTemplateTitle}</h2>
             </div>
 
-            <div className="segmented-control" role="group" aria-label="Filter Kategori Template">
+            <div className="segmented-control" role="group" aria-label={t.filterAria}>
               <button
                 type="button"
                 className={templateFilter === 'all' ? 'is-active' : ''}
                 onClick={() => setTemplateFilter('all')}
               >
-                Semua ({MOTION_TEMPLATES.length})
+                {t.filterAll(MOTION_TEMPLATES.length)}
               </button>
               <button
                 type="button"
                 className={templateFilter === 'coding' ? 'is-active' : ''}
                 onClick={() => setTemplateFilter('coding')}
               >
-                Coding ({MOTION_TEMPLATES.filter((t) => t.category === 'coding').length})
+                {t.filterCoding(MOTION_TEMPLATES.filter((tm) => tm.category === 'coding').length)}
               </button>
               <button
                 type="button"
                 className={templateFilter === 'kinetic' ? 'is-active' : ''}
                 onClick={() => setTemplateFilter('kinetic')}
               >
-                Kinetic ({MOTION_TEMPLATES.filter((t) => t.category === 'kinetic').length})
+                {t.filterKinetic(MOTION_TEMPLATES.filter((tm) => tm.category === 'kinetic').length)}
               </button>
             </div>
 
             <div className="template-list">
-              {MOTION_TEMPLATES.filter((t) => templateFilter === 'all' || t.category === templateFilter).map((tpl) => {
+              {MOTION_TEMPLATES.filter((tm) => templateFilter === 'all' || tm.category === templateFilter).map((tpl) => {
                 const isActive = settings.templateId === tpl.id;
                 return (
                   <button
@@ -264,7 +256,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <span className="template-name">{tpl.name}</span>
                       <span className="template-tag">{tpl.tag}</span>
                     </div>
-                    <span className="template-desc">{tpl.description}</span>
+                    <span className="template-desc">
+                      {getTemplateDescription(tpl.id, tpl.description, lang)}
+                    </span>
                   </button>
                 );
               })}
@@ -330,7 +324,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }}
               >
                 <ImageIcon size={18} />
-                <span>Tarik gambar atau video (.mp4) ke sini</span>
+                <span>{t.dropzonePrompt}</span>
                 <div className="add-layer-row">
                   <button
                     type="button"
@@ -338,7 +332,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onClick={() => addImageRef.current?.click()}
                   >
                     <PlusIcon size={12} />
-                    <span>Gambar</span>
+                    <span>{t.addImage}</span>
                   </button>
                   <button
                     type="button"
@@ -346,7 +340,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onClick={() => addVideoRef.current?.click()}
                   >
                     <PlusIcon size={12} />
-                    <span>Video</span>
+                    <span>{t.addVideo}</span>
                   </button>
                   <button
                     type="button"
@@ -354,7 +348,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     onClick={onAddVisualizerLayer}
                   >
                     <PlusIcon size={12} />
-                    <span>Visualizer</span>
+                    <span>{t.addVisualizer}</span>
                   </button>
                 </div>
               </div>
@@ -362,7 +356,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <div className="panel-section">
               <div className="section-head">
-                <h2>Urutan Layer (Atas ke Bawah)</h2>
+                <h2>{t.layerOrderTitle}</h2>
               </div>
 
               <div className="layer-list" role="list">
@@ -400,7 +394,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <button
                           type="button"
                           className="btn-layer-vis"
-                          aria-label={layer.visible ? `Sembunyikan ${layer.name}` : `Tampilkan ${layer.name}`}
+                          aria-label={layer.visible ? t.hideLayerAria(layer.name) : t.showLayerAria(layer.name)}
                           onClick={() => onUpdateLayer(layer.id, { visible: !layer.visible })}
                         >
                           {layer.visible ? <EyeIcon size={14} /> : <EyeOffIcon size={14} />}
@@ -425,8 +419,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             <span className="layer-type">
                               {isBg
                                 ? layer.assetSrc
-                                  ? `BG ${layer.bgMediaType === 'video' ? 'VIDEO' : isGifAsset(layer.assetName || layer.assetSrc) ? 'GIF' : 'FOTO'} · ${layer.assetName || 'Custom'}`
-                                  : 'BACKGROUND SOLID'
+                                  ? `BG ${layer.bgMediaType === 'video' ? 'VIDEO' : isGifAsset(layer.assetName || layer.assetSrc) ? 'GIF' : t.bgPhoto} · ${layer.assetName || 'Custom'}`
+                                  : t.bgSolid
                                 : isMedia
                                   ? `${isGifAsset(layer.assetName || layer.assetSrc) ? 'GIF · ' : ''}${
                                       layer.startTime !== undefined || layer.endTime !== undefined
@@ -444,7 +438,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           <button
                             type="button"
                             className="btn-mini-icon"
-                            aria-label={`Naikkan ${layer.name}`}
+                            aria-label={t.moveUpAria(layer.name)}
                             disabled={dispIdx === 0}
                             onClick={() => onMoveLayer(layer.id, 'up')}
                           >
@@ -453,7 +447,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           <button
                             type="button"
                             className="btn-mini-icon"
-                            aria-label={`Turunkan ${layer.name}`}
+                            aria-label={t.moveDownAria(layer.name)}
                             disabled={dispIdx === displayLayers.length - 1}
                             onClick={() => onMoveLayer(layer.id, 'down')}
                           >
@@ -463,7 +457,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             <button
                               type="button"
                               className="btn-mini-icon danger"
-                              aria-label={`Hapus ${layer.name}`}
+                              aria-label={t.deleteLayerAria(layer.name)}
                               onClick={() => onDeleteLayer(layer.id)}
                             >
                               <TrashIcon size={13} />
@@ -483,9 +477,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             <span>
                               {isBg
                                 ? layer.assetSrc
-                                  ? 'Ganti BG (Video / GIF / Foto)'
-                                  : 'Pasang BG Video / GIF / Foto'
-                                : 'Ganti Asset / Drop File'}
+                                  ? t.replaceBg
+                                  : t.setBg
+                                : t.replaceAsset}
                             </span>
                           </button>
                           {isBg && layer.assetSrc && (
@@ -494,7 +488,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               className="btn-tool-chip"
                               onClick={() => onClearLayerAsset(layer.id)}
                             >
-                              Hapus BG
+                              {t.removeBg}
                             </button>
                           )}
                         </div>
@@ -508,21 +502,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             {selectedLayer && (
               <div className="panel-section">
                 <div className="section-head">
-                  <h2>Transform: {selectedLayer.name}</h2>
+                  <h2>{t.transformTitle(selectedLayer.name)}</h2>
                 </div>
 
                 <div className="slider-stack">
                   {selectedLayer.type === 'background' && (
                     <div className="layer-subcard">
                       <div className="layer-subcard-head">
-                        <span>Media Background (Semua Template)</span>
+                        <span>{t.bgMediaTitle}</span>
                         {selectedLayer.assetSrc && (
                           <button
                             type="button"
                             className="btn-tool-chip"
                             onClick={() => onClearLayerAsset(selectedLayer.id)}
                           >
-                            Pakai Warna Solid
+                            {t.useSolidColor}
                           </button>
                         )}
                       </div>
@@ -536,14 +530,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <span>
                           {selectedLayer.assetName
                             ? selectedLayer.assetName
-                            : 'Pilih Video / GIF / PNG / JPG'}
+                            : t.pickBgMedia}
                         </span>
                       </button>
 
                       {selectedLayer.assetSrc && (
                         <>
                           <label className="slider-row">
-                            <span>Blur Background ({selectedLayer.videoBlur ?? 0}px)</span>
+                            <span>{t.bgBlur(selectedLayer.videoBlur ?? 0)}</span>
                             <input
                               type="range"
                               min={0}
@@ -558,7 +552,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             />
                           </label>
                           <label className="slider-row">
-                            <span>Gelapkan Background ({Math.round((selectedLayer.videoDim ?? 0.36) * 100)}%)</span>
+                            <span>{t.bgDim(Math.round((selectedLayer.videoDim ?? 0.36) * 100))}</span>
                             <input
                               type="range"
                               min={0}
@@ -573,7 +567,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             />
                           </label>
                           <label className="slider-row">
-                            <span>Zoom Isi BG ({Math.round((selectedLayer.cropZoom ?? 1) * 100)}%)</span>
+                            <span>{t.bgZoom(Math.round((selectedLayer.cropZoom ?? 1) * 100))}</span>
                             <input
                               type="range"
                               min={1}
@@ -588,7 +582,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             />
                           </label>
                           <label className="slider-row">
-                            <span>Geser Crop X ({Math.round((selectedLayer.cropX ?? 0) * 100)}%)</span>
+                            <span>{t.cropX(Math.round((selectedLayer.cropX ?? 0) * 100))}</span>
                             <input
                               type="range"
                               min={-1}
@@ -603,7 +597,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             />
                           </label>
                           <label className="slider-row">
-                            <span>Geser Crop Y ({Math.round((selectedLayer.cropY ?? 0) * 100)}%)</span>
+                            <span>{t.cropY(Math.round((selectedLayer.cropY ?? 0) * 100))}</span>
                             <input
                               type="range"
                               min={-1}
@@ -620,7 +614,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           {(selectedLayer.bgMediaType === 'video' ||
                             isGifAsset(selectedLayer.assetName || selectedLayer.assetSrc)) && (
                             <label className="slider-row">
-                              <span>Kecepatan BG ({(selectedLayer.playbackSpeed ?? 1).toFixed(2)}x)</span>
+                              <span>{t.bgSpeed((selectedLayer.playbackSpeed ?? 1).toFixed(2))}</span>
                               <input
                                 type="range"
                                 min={0.25}
@@ -643,7 +637,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                 onUpdateLayer(selectedLayer.id, { beatReact: e.target.checked })
                               }
                             />
-                            <span>Zoom BG Ikuti Beat</span>
+                            <span>{t.bgBeatReact}</span>
                           </label>
                         </>
                       )}
@@ -653,7 +647,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   {(selectedLayer.type === 'image' || selectedLayer.type === 'video') && (
                     <>
                       <div className="field-group">
-                        <label htmlFor="layer-zoom-mode" className="field-label">Animasi Zoom</label>
+                        <label htmlFor="layer-zoom-mode" className="field-label">{t.zoomAnimLabel}</label>
                         <select
                           id="layer-zoom-mode"
                           value={selectedLayer.zoomMode ?? 'beat-pump'}
@@ -661,8 +655,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             onUpdateLayer(selectedLayer.id, { zoomMode: e.target.value as ImageZoomMode })
                           }
                         >
-                          {ZOOM_MODES.map((zm) => (
-                            <option key={zm.id} value={zm.id}>{zm.label}</option>
+                          {ZOOM_MODE_IDS.map((zmId) => (
+                            <option key={zmId} value={zmId}>{t.zoomModes[zmId]}</option>
                           ))}
                         </select>
                       </div>
@@ -670,7 +664,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       {/* Crop & Inner Zoom Controls */}
                       <div className="layer-subcard">
                         <div className="layer-subcard-head">
-                          <span>Crop & Zoom Isi</span>
+                          <span>{t.cropCardTitle}</span>
                           {((selectedLayer.cropRatio && selectedLayer.cropRatio !== 'original') ||
                             (selectedLayer.cropZoom ?? 1) > 1.01 ||
                             Math.abs(selectedLayer.cropX ?? 0) > 0.01 ||
@@ -687,13 +681,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                 })
                               }
                             >
-                              Reset Crop
+                              {t.resetCrop}
                             </button>
                           )}
                         </div>
 
                         <div className="field-group">
-                          <label htmlFor="layer-crop-ratio" className="field-label">Bentuk / Rasio Crop</label>
+                          <label htmlFor="layer-crop-ratio" className="field-label">{t.cropRatioLabel}</label>
                           <select
                             id="layer-crop-ratio"
                             value={selectedLayer.cropRatio ?? 'original'}
@@ -703,14 +697,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               })
                             }
                           >
-                            {CROP_RATIOS.map((cr) => (
-                              <option key={cr.id} value={cr.id}>{cr.label}</option>
+                            {CROP_RATIO_IDS.map((crId) => (
+                              <option key={crId} value={crId}>{t.cropRatios[crId]}</option>
                             ))}
                           </select>
                         </div>
 
                         <label className="slider-row">
-                          <span>Zoom Isi ({Math.round((selectedLayer.cropZoom ?? 1) * 100)}%)</span>
+                          <span>{t.innerZoom(Math.round((selectedLayer.cropZoom ?? 1) * 100))}</span>
                           <input
                             type="range"
                             min={1}
@@ -727,7 +721,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           (selectedLayer.cropRatio && selectedLayer.cropRatio !== 'original')) && (
                           <>
                             <label className="slider-row">
-                              <span>Geser Crop X ({Math.round((selectedLayer.cropX ?? 0) * 100)}%)</span>
+                              <span>{t.cropX(Math.round((selectedLayer.cropX ?? 0) * 100))}</span>
                               <input
                                 type="range"
                                 min={-1}
@@ -740,7 +734,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               />
                             </label>
                             <label className="slider-row">
-                              <span>Geser Crop Y ({Math.round((selectedLayer.cropY ?? 0) * 100)}%)</span>
+                              <span>{t.cropY(Math.round((selectedLayer.cropY ?? 0) * 100))}</span>
                               <input
                                 type="range"
                                 min={-1}
@@ -763,7 +757,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     selectedLayer.type === 'visualizer') && (
                     <div className="layer-subcard">
                       <div className="layer-subcard-head">
-                        <span>Durasi Tampil (Timeline)</span>
+                        <span>{t.durationCardTitle}</span>
                         {(selectedLayer.startTime !== undefined || selectedLayer.endTime !== undefined) && (
                           <button
                             type="button"
@@ -775,14 +769,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               })
                             }
                           >
-                            Sepanjang Video
+                            {t.fullVideo}
                           </button>
                         )}
                       </div>
 
                       <div className="duration-inputs-grid">
                         <label className="duration-field">
-                          <span>Mulai (dtk)</span>
+                          <span>{t.startSec}</span>
                           <input
                             type="number"
                             step="0.1"
@@ -804,7 +798,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           />
                         </label>
                         <label className="duration-field">
-                          <span>Selesai (dtk)</span>
+                          <span>{t.endSec}</span>
                           <input
                             type="number"
                             step="0.1"
@@ -837,7 +831,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             })
                           }
                         >
-                          Mulai Disini ({formatTime(currentTime)})
+                          {t.startHere(formatTime(currentTime))}
                         </button>
                         <button
                           type="button"
@@ -848,14 +842,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             })
                           }
                         >
-                          Selesai Disini
+                          {t.endHere}
                         </button>
                       </div>
 
                       {(selectedLayer.type === 'video' ||
                         isGifAsset(selectedLayer.assetName || selectedLayer.assetSrc)) && (
                         <label className="slider-row">
-                          <span>Kecepatan Putar ({(selectedLayer.playbackSpeed ?? 1).toFixed(2)}x)</span>
+                          <span>{t.playbackSpeed((selectedLayer.playbackSpeed ?? 1).toFixed(2))}</span>
                           <input
                             type="range"
                             min={0.25}
@@ -875,7 +869,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
                   {selectedLayer.type === 'visualizer' && (
                     <div className="field-group">
-                      <label htmlFor="vis-style" className="field-label">Gaya Audio Visualizer</label>
+                      <label htmlFor="vis-style" className="field-label">{t.visStyleLabel}</label>
                       <select
                         id="vis-style"
                         value={selectedLayer.visualizerStyle ?? 'bars'}
@@ -893,7 +887,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   {selectedLayer.type === 'video' && (
                     <>
                       <label className="slider-row">
-                        <span>Video Blur ({selectedLayer.videoBlur ?? 0}px)</span>
+                        <span>{t.videoBlur(selectedLayer.videoBlur ?? 0)}</span>
                         <input
                           type="range"
                           min={0}
@@ -906,7 +900,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         />
                       </label>
                       <label className="slider-row">
-                        <span>Gelapkan Video ({Math.round((selectedLayer.videoDim ?? 0.35) * 100)}%)</span>
+                        <span>{t.videoDim(Math.round((selectedLayer.videoDim ?? 0.35) * 100))}</span>
                         <input
                           type="range"
                           min={0}
@@ -922,7 +916,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   )}
 
                   <label className="slider-row">
-                    <span>Opacity ({Math.round(selectedLayer.opacity * 100)}%)</span>
+                    <span>{t.opacity(Math.round(selectedLayer.opacity * 100))}</span>
                     <input
                       type="range"
                       min={0}
@@ -938,7 +932,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   {selectedLayer.type !== 'background' && selectedLayer.type !== 'hud' && (
                     <>
                       <label className="slider-row">
-                        <span>Posisi X ({Math.round(selectedLayer.x * 100)}%)</span>
+                        <span>{t.posX(Math.round(selectedLayer.x * 100))}</span>
                         <input
                           type="range"
                           min={-0.5}
@@ -952,7 +946,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </label>
 
                       <label className="slider-row">
-                        <span>Posisi Y ({Math.round(selectedLayer.y * 100)}%)</span>
+                        <span>{t.posY(Math.round(selectedLayer.y * 100))}</span>
                         <input
                           type="range"
                           min={-0.5}
@@ -966,7 +960,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </label>
 
                       <label className="slider-row">
-                        <span>Scale ({Math.round(selectedLayer.scale * 100)}%)</span>
+                        <span>{t.scale(Math.round(selectedLayer.scale * 100))}</span>
                         <input
                           type="range"
                           min={0.25}
@@ -980,7 +974,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       </label>
 
                       <label className="slider-row">
-                        <span>Rotasi ({selectedLayer.rotation} deg)</span>
+                        <span>{t.rotation(selectedLayer.rotation)}</span>
                         <input
                           type="range"
                           min={-180}
@@ -1001,7 +995,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             onUpdateLayer(selectedLayer.id, { beatReact: e.target.checked })
                           }
                         />
-                        <span>Ikuti Audio & BPM Beat</span>
+                        <span>{t.beatReact}</span>
                       </label>
 
                       {selectedLayer.type === 'image' && (
@@ -1013,7 +1007,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               onUpdateLayer(selectedLayer.id, { polaroidFrame: e.target.checked })
                             }
                           />
-                          <span>Bingkai Polaroid</span>
+                          <span>{t.polaroidFrame}</span>
                         </label>
                       )}
                     </>
@@ -1028,7 +1022,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <>
             <div className="panel-section">
               <div className="section-head">
-                <h2>Post-Processing FX</h2>
+                <h2>{t.postFxTitle}</h2>
               </div>
 
               <div className="slider-stack">
@@ -1096,7 +1090,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <div className="panel-section">
               <div className="section-head">
-                <h2>Mode Kamera & Beat</h2>
+                <h2>{t.cameraBeatTitle}</h2>
                 {settings.beatMode === 'bpm' && (
                   <button type="button" className="btn-ghost" onClick={handleTapBpm}>
                     Tap BPM
@@ -1104,12 +1098,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 )}
               </div>
 
-              <span className="field-label">Tracking Kamera</span>
-              <div className="segmented-control segmented-2" role="group" aria-label="Pilih Mode Kamera Lirik">
+              <span className="field-label">{t.cameraTrackingLabel}</span>
+              <div className="segmented-control segmented-2" role="group" aria-label={t.cameraAria}>
                 {(
                   [
-                    { id: 'line', label: 'Per Kalimat' },
-                    { id: 'word', label: 'Ikuti Per Kata' },
+                    { id: 'line', label: t.cameraLine },
+                    { id: 'word', label: t.cameraWord },
                   ] as { id: CameraFollowMode; label: string }[]
                 ).map((cm) => (
                   <button
@@ -1123,17 +1117,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 ))}
               </div>
               <p className="mode-caption">
-                {settings.cameraMode === 'word'
-                  ? 'Kamera zoom-in dan meluncur mengunci setiap kata satu per satu di semua template.'
-                  : 'Kamera bergerak mengikuti pergantian kalimat seperti biasanya.'}
+                {settings.cameraMode === 'word' ? t.cameraWordCaption : t.cameraLineCaption}
               </p>
 
-              <span className="field-label">Animasi Ketik (Template Coding)</span>
-              <div className="segmented-control segmented-2" role="group" aria-label="Pilih Mode Animasi Ketik">
+              <span className="field-label">{t.typingLabel}</span>
+              <div className="segmented-control segmented-2" role="group" aria-label={t.typingAria}>
                 {(
                   [
-                    { id: 'flow', label: 'Mengalir Biasa' },
-                    { id: 'word', label: 'Ketik Per Kata' },
+                    { id: 'flow', label: t.typingFlow },
+                    { id: 'word', label: t.typingWord },
                   ] as { id: TypingAnimationMode; label: string }[]
                 ).map((tm) => (
                   <button
@@ -1147,18 +1139,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 ))}
               </div>
               <p className="mode-caption">
-                {settings.typingMode === 'word'
-                  ? 'Teks diketik kata per kata sesuai ritme musik (mendukung timestamp kata dari AI).'
-                  : 'Teks diketik mengalir halus per kalimat seperti gaya default.'}
+                {settings.typingMode === 'word' ? t.typingWordCaption : t.typingFlowCaption}
               </p>
 
-              <span className="field-label">Mode Beat</span>
-              <div className="segmented-control" role="group" aria-label="Pilih Mode Beat">
+              <span className="field-label">{t.beatModeLabel}</span>
+              <div className="segmented-control" role="group" aria-label={t.beatModeAria}>
                 {(
                   [
-                    { id: 'none', label: 'No Beat' },
-                    { id: 'audio', label: 'Sesuai Musik' },
-                    { id: 'bpm', label: 'BPM Manual' },
+                    { id: 'none', label: t.beatNone },
+                    { id: 'audio', label: t.beatAudio },
+                    { id: 'bpm', label: t.beatBpm },
                   ] as { id: BeatMode; label: string }[]
                 ).map((m) => (
                   <button
@@ -1175,7 +1165,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="slider-stack">
                 {settings.beatMode === 'bpm' && (
                   <label className="slider-row">
-                    <span>Tempo Beat ({settings.bpm} BPM)</span>
+                    <span>{t.tempoBeat(settings.bpm)}</span>
                     <input
                       type="range"
                       min={60}
@@ -1190,7 +1180,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 {settings.beatMode !== 'none' && (
                   <>
                     <label className="slider-row">
-                      <span>Kekuatan Zoom In / Out ({Math.round(settings.beatZoomStrength * 100)}%)</span>
+                      <span>{t.beatZoomStrength(Math.round(settings.beatZoomStrength * 100))}</span>
                       <input
                         type="range"
                         min={0}
@@ -1202,7 +1192,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     </label>
 
                     <label className="slider-row">
-                      <span>Sensitivitas Bass ({Math.round(settings.audioReactivity * 100)}%)</span>
+                      <span>{t.bassSensitivity(Math.round(settings.audioReactivity * 100))}</span>
                       <input
                         type="range"
                         min={0}
@@ -1219,12 +1209,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <div className="panel-section">
               <div className="section-head">
-                <h2>Metadata, Font & Palet</h2>
+                <h2>{t.metaTitle}</h2>
               </div>
 
               <div className="field-stack">
                 <div className="field-group">
-                  <label htmlFor="track-title" className="field-label">Judul Lagu</label>
+                  <label htmlFor="track-title" className="field-label">{t.songTitleLabel}</label>
                   <input
                     id="track-title"
                     type="text"
@@ -1233,7 +1223,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   />
                 </div>
                 <div className="field-group">
-                  <label htmlFor="track-artist" className="field-label">Artis</label>
+                  <label htmlFor="track-artist" className="field-label">{t.artistLabel}</label>
                   <input
                     id="track-artist"
                     type="text"
@@ -1242,7 +1232,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   />
                 </div>
                 <div className="field-group">
-                  <label htmlFor="motion-preset" className="field-label">Engine Animasi Lirik</label>
+                  <label htmlFor="motion-preset" className="field-label">{t.engineLabel}</label>
                   <select
                     id="motion-preset"
                     value={settings.preset}
@@ -1255,7 +1245,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
 
                 <div className="field-group">
-                  <label htmlFor="lyric-font" className="field-label">Font Lirik</label>
+                  <label htmlFor="lyric-font" className="field-label">{t.fontLabel}</label>
                   <select
                     id="lyric-font"
                     value={settings.font}
@@ -1268,7 +1258,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
 
                 <div className="field-group">
-                  <span className="field-label">Palet Warna</span>
+                  <span className="field-label">{t.paletteLabel}</span>
                   <div className="palette-grid">
                     {(Object.keys(PALETTES) as PaletteId[]).map((pid) => {
                       const pal = PALETTES[pid];
@@ -1289,7 +1279,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </div>
 
                 <label className="slider-row">
-                  <span>Ukuran Teks ({Math.round(settings.fontSizeScale * 100)}%)</span>
+                  <span>{t.fontSizeLabel(Math.round(settings.fontSizeScale * 100))}</span>
                   <input
                     type="range"
                     min={0.7}
@@ -1301,7 +1291,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </label>
 
                 <label className="slider-row">
-                  <span>Intensitas Kamera ({Math.round(settings.motionIntensity * 100)}%)</span>
+                  <span>{t.cameraIntensityLabel(Math.round(settings.motionIntensity * 100))}</span>
                   <input
                     type="range"
                     min={0.2}
@@ -1340,7 +1330,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="panel-section export-section">
         <div className="export-opts-row">
           <select
-            aria-label="Resolusi Export"
+            aria-label={t.exportResAria}
             value={settings.exportConfig.resolution}
             disabled={isExporting}
             onChange={(e) =>
@@ -1357,7 +1347,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </select>
 
           <select
-            aria-label="Frame Rate Export"
+            aria-label={t.exportFpsAria}
             value={settings.exportConfig.fps}
             disabled={isExporting}
             onChange={(e) =>
@@ -1374,7 +1364,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </select>
 
           <select
-            aria-label="Format Video Export"
+            aria-label={t.exportFmtAria}
             value={settings.exportConfig.format}
             disabled={isExporting}
             onChange={(e) =>
@@ -1402,7 +1392,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <RecordIcon size={15} />
           <span>
             {isExporting
-              ? exportStatusText ?? `Merekam (${Math.round(exportProgress * 100)}%)...`
+              ? exportStatusText ?? t.recordingPct(Math.round(exportProgress * 100))
               : `Export ${
                   settings.exportConfig.format === 'mov-alpha'
                     ? 'MOV Alpha'
@@ -1427,7 +1417,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             download={`${settings.title.toLowerCase().replace(/\s+/g, '-') || 'lyric-motion'}.${exportExt}`}
             className="btn-download"
           >
-            Unduh Video (.{exportExt}{exportHasAudio ? ' + Audio' : ''})
+            {t.downloadVideo(exportExt, exportHasAudio)}
           </a>
         )}
       </div>

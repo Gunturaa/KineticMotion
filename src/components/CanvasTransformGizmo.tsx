@@ -1,9 +1,11 @@
 import React, { useRef, useState } from 'react';
+import { AppLang, STUDIO_COPY } from '../lib/i18n';
 import { AspectRatioId, ASPECT_DIMENSIONS, LayerItem } from '../types';
 
 export type GizmoEditMode = 'transform' | 'crop';
 
 interface CanvasTransformGizmoProps {
+  lang?: AppLang;
   layer: LayerItem;
   aspectRatio: AspectRatioId;
   mediaAspect: number; // natural width / height of image/gif/video
@@ -119,6 +121,7 @@ function computeLayerBoxNormalized(
 }
 
 export const CanvasTransformGizmo: React.FC<CanvasTransformGizmoProps> = ({
+  lang = 'id',
   layer,
   aspectRatio,
   mediaAspect,
@@ -126,6 +129,7 @@ export const CanvasTransformGizmo: React.FC<CanvasTransformGizmoProps> = ({
   disabled,
   onUpdateLayer,
 }) => {
+  const t = STUDIO_COPY[lang].gizmo;
   const overlayRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragKind | null>(null);
@@ -208,7 +212,7 @@ export const CanvasTransformGizmo: React.FC<CanvasTransformGizmoProps> = ({
       if (isCropMode) {
         const nextCropZoom = Number(clamp(pinchInitRef.current.cropZoom * ratio, 1, 3.2).toFixed(2));
         onUpdateLayer(layer.id, { cropZoom: nextCropZoom });
-        setLiveHud(`Zoom Isi ${Math.round(nextCropZoom * 100)}%`);
+        setLiveHud(t.cropZoomHud(Math.round(nextCropZoom * 100)));
       } else {
         const nextScale = Number(clamp(pinchInitRef.current.scale * ratio, 0.25, 2.5).toFixed(2));
         const deltaDeg = ((angle - pinchInitRef.current.angle) * 180) / Math.PI;
@@ -290,11 +294,11 @@ export const CanvasTransformGizmo: React.FC<CanvasTransformGizmoProps> = ({
     if (isCropMode) {
       const nextZoom = Number(clamp(drag.initCropZoom * ratio, 1, 3.2).toFixed(2));
       onUpdateLayer(layer.id, { cropZoom: nextZoom });
-      setLiveHud(`Zoom Isi ${Math.round(nextZoom * 100)}%`);
+      setLiveHud(t.cropZoomHud(Math.round(nextZoom * 100)));
     } else {
       const nextScale = Number(clamp(drag.initScale * ratio, 0.25, 2.5).toFixed(2));
       onUpdateLayer(layer.id, { scale: nextScale });
-      setLiveHud(`Scale ${Math.round(nextScale * 100)}%`);
+      setLiveHud(t.scaleHud(Math.round(nextScale * 100)));
     }
   };
 
@@ -338,7 +342,7 @@ export const CanvasTransformGizmo: React.FC<CanvasTransformGizmoProps> = ({
     }
     nextRot = clamp(nextRot, -180, 180);
     onUpdateLayer(layer.id, { rotation: nextRot });
-    setLiveHud(`Rotasi ${nextRot}°`);
+    setLiveHud(t.rotateHud(nextRot));
   };
 
   const handleRotatePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -367,7 +371,7 @@ export const CanvasTransformGizmo: React.FC<CanvasTransformGizmoProps> = ({
     dragRef.current?.type === 'move' && (Math.abs(layer.x) < 0.001 || Math.abs(layer.y) < 0.001);
 
   return (
-    <div ref={overlayRef} className="gizmo-overlay" aria-label={`Kontrol Visual Layer ${layer.name}`}>
+    <div ref={overlayRef} className="gizmo-overlay" aria-label={t.overlayAria(layer.name)}>
       {/* Magnetic center alignment guides (CapCut style) */}
       {showCenterGuides && Math.abs(layer.x) < 0.001 && <div className="gizmo-guide-v" aria-hidden="true" />}
       {showCenterGuides && Math.abs(layer.y) < 0.001 && <div className="gizmo-guide-h" aria-hidden="true" />}
@@ -404,8 +408,8 @@ export const CanvasTransformGizmo: React.FC<CanvasTransformGizmoProps> = ({
             key={corner}
             type="button"
             className={`gizmo-corner corner-${corner}`}
-            aria-label={isCropMode ? 'Seret untuk Zoom Isi Crop' : 'Seret untuk Zoom Ukuran Layer'}
-            title={isCropMode ? 'Seret sudut untuk Zoom Isi' : 'Seret sudut untuk Zoom / Resize'}
+            aria-label={isCropMode ? t.cornerCropAria : t.cornerScaleAria}
+            title={isCropMode ? t.cornerCropTitle : t.cornerScaleTitle}
             onPointerDown={handleCornerPointerDown}
             onPointerMove={handleCornerPointerMove}
             onPointerUp={handleCornerPointerUp}
@@ -417,8 +421,8 @@ export const CanvasTransformGizmo: React.FC<CanvasTransformGizmoProps> = ({
           <button
             type="button"
             className="gizmo-rotate-handle"
-            aria-label="Seret untuk memutar layer"
-            title="Seret untuk putar (Rotasi)"
+            aria-label={t.rotateAria}
+            title={t.rotateTitle}
             onPointerDown={handleRotatePointerDown}
             onPointerMove={handleRotatePointerMove}
             onPointerUp={handleRotatePointerUp}

@@ -49,6 +49,7 @@ import {
   persistLang,
   readInitialLang,
   ROUTE_TITLES_I18N,
+  STUDIO_COPY,
   UI_COPY,
 } from './lib/i18n';
 import {
@@ -596,7 +597,7 @@ export const App: React.FC = () => {
       artist: s.artist || 'KINETIC DEMO',
       bpm: 120,
     }));
-    setProjectStatus('Audio Demo 120 BPM dimuat!');
+    setProjectStatus(STUDIO_COPY[lang].app.demoAudioLoaded);
     window.setTimeout(() => setProjectStatus(null), 2400);
   };
 
@@ -985,7 +986,7 @@ export const App: React.FC = () => {
   const handleSaveCloudProject = async (saveAsNew: boolean) => {
     if (!user) return;
     setCloudBusy(true);
-    setCloudBusyMessage('Menyiapkan upload...');
+    setCloudBusyMessage(STUDIO_COPY[lang].app.preparingUpload);
     try {
       const saved = await saveCloudProject({
         projectId: saveAsNew ? null : activeCloudProjectId,
@@ -1001,7 +1002,7 @@ export const App: React.FC = () => {
       });
       setActiveCloudProjectId(saved.id);
       setCloudAudioPath(saved.audio_path);
-      setProjectStatus('Tersimpan di Cloud!');
+      setProjectStatus(STUDIO_COPY[lang].app.savedToCloud);
       window.setTimeout(() => setProjectStatus(null), 2600);
     } finally {
       setCloudBusy(false);
@@ -1011,7 +1012,7 @@ export const App: React.FC = () => {
 
   const handleOpenCloudProject = async (record: CloudProjectRecord) => {
     setCloudBusy(true);
-    setCloudBusyMessage('Memuat proyek dari Cloud...');
+    setCloudBusyMessage(STUDIO_COPY[lang].app.loadingFromCloud);
     try {
       const hydrated = await loadCloudProject(record, (msg) => setCloudBusyMessage(msg));
       setSettings(hydrated.settings);
@@ -1033,7 +1034,7 @@ export const App: React.FC = () => {
         setWaveformPeaks([]);
       }
 
-      setProjectStatus(`Proyek "${hydrated.record.title}" dimuat.`);
+      setProjectStatus(STUDIO_COPY[lang].app.projectLoadedNamed(hydrated.record.title));
       window.setTimeout(() => setProjectStatus(null), 2600);
       navigate('/editor');
     } finally {
@@ -1058,10 +1059,10 @@ export const App: React.FC = () => {
       setSettings(loaded.settings);
       setLyrics(loaded.lyrics);
       setLayers(loaded.layers);
-      setProjectStatus('Project dimuat.');
+      setProjectStatus(STUDIO_COPY[lang].app.projectLoaded);
       window.setTimeout(() => setProjectStatus(null), 2600);
     } catch (err) {
-      setProjectStatus(err instanceof Error ? err.message : 'Gagal membuka project.');
+      setProjectStatus(err instanceof Error ? err.message : STUDIO_COPY[lang].app.projectOpenFailed);
     }
     e.target.value = '';
   };
@@ -1168,7 +1169,7 @@ export const App: React.FC = () => {
     }
 
     if (typeof MediaRecorder === 'undefined') {
-      setExportError('Browser kamu belum mendukung MediaRecorder untuk export video.');
+      setExportError(STUDIO_COPY[lang].app.mediaRecorderUnsupported);
       return;
     }
 
@@ -1275,8 +1276,8 @@ export const App: React.FC = () => {
             try {
               setExportStatusText(
                 targetFormat === 'mov-alpha'
-                  ? 'Merender MOV Alpha (ProRes 4444)...'
-                  : `Mengonversi ke ${targetExt.toUpperCase()} + Audio...`
+                  ? STUDIO_COPY[lang].app.renderingMovAlpha
+                  : STUDIO_COPY[lang].app.convertingVideo(targetExt.toUpperCase())
               );
               const jobId = `job_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -1290,7 +1291,7 @@ export const App: React.FC = () => {
                   },
                   body: audioFileRef.current,
                 });
-                if (!audioRes.ok) throw new Error('Upload audio ke converter gagal.');
+                if (!audioRes.ok) throw new Error(STUDIO_COPY[lang].app.uploadAudioFailed);
               }
 
               const outRes = await fetch('/api/export-mp4/render', {
@@ -1309,7 +1310,7 @@ export const App: React.FC = () => {
               const ct = outRes.headers.get('content-type') || '';
               if (!outRes.ok || (!ct.includes('video/mp4') && !ct.includes('video/quicktime'))) {
                 const errMsg = await outRes.text();
-                throw new Error(errMsg || `Konversi ${targetExt.toUpperCase()} gagal.`);
+                throw new Error(errMsg || STUDIO_COPY[lang].app.conversionFailed(targetExt.toUpperCase()));
               }
 
               const outBlob = await outRes.blob();
@@ -1357,7 +1358,11 @@ export const App: React.FC = () => {
             return;
           } catch (wasmErr) {
             setExportError(
-              `Konversi ${targetExt.toUpperCase()} gagal (${wasmErr instanceof Error ? wasmErr.message : 'error'}), fallback ke ${actualExt.toUpperCase()}.`
+              STUDIO_COPY[lang].app.conversionFallback(
+                targetExt.toUpperCase(),
+                wasmErr instanceof Error ? wasmErr.message : 'error',
+                actualExt.toUpperCase()
+              )
             );
           }
         }
@@ -1407,16 +1412,19 @@ export const App: React.FC = () => {
       playingRef.current = false;
       setIsPlaying(false);
       setIsExporting(false);
-      setExportError(err instanceof Error ? err.message : 'Gagal merekam video.');
+      setExportError(err instanceof Error ? err.message : STUDIO_COPY[lang].app.recordFailed);
     }
   };
 
-  const routeFallback = <div className="saas-route-loading">Memuat KINETIC...</div>;
+  const appT = STUDIO_COPY[lang].app;
+  const routeFallback = <div className="saas-route-loading">{appT.loading}</div>;
 
   const cloudModalNode = cloudModalOpen ? (
     <Suspense fallback={null}>
       <CloudModal
         open={cloudModalOpen}
+        lang={lang}
+        theme={saasTheme}
         user={user}
         isPasswordRecovery={isPasswordRecovery}
         activeProjectId={activeCloudProjectId}
@@ -1551,9 +1559,10 @@ export const App: React.FC = () => {
   }
 
   const edHeader = UI_COPY[lang].editorHeader;
+  const navCopy = UI_COPY[lang].nav;
 
   return (
-    <div className="studio-shell">
+    <div className="studio-shell" data-theme={saasTheme}>
       <header className="studio-header">
         <div className="brand">
           <button
@@ -1564,11 +1573,11 @@ export const App: React.FC = () => {
           >
             <BrandLogo size={28} showWordmark={false} boxed />
             <h1>
-              <span className="brand-full">KINETIC // LIRIK STUDIO</span>
+              <span className="brand-full">KINETIC</span>
               <span className="brand-short">KINETIC</span>
             </h1>
           </button>
-          <nav className="editor-nav-links" aria-label="Navigasi Halaman">
+          <nav className="editor-nav-links" aria-label={appT.pageNavLabel}>
             <button type="button" onClick={() => navigate('/templates')}>
               {edHeader.templates}
             </button>
@@ -1583,15 +1592,27 @@ export const App: React.FC = () => {
         </div>
 
         <div className="header-actions">
-          <button
-            type="button"
-            className="btn-ghost"
-            onClick={handleToggleLang}
-            title={UI_COPY[lang].nav.switchLangLabel}
-            aria-label={UI_COPY[lang].nav.switchLangLabel}
-          >
-            {lang === 'id' ? 'ID / EN' : 'EN / ID'}
-          </button>
+          <div className="header-utility-group">
+            <button
+              type="button"
+              className="btn-ghost header-theme-btn"
+              onClick={handleToggleSaasTheme}
+              title={saasTheme === 'dark' ? navCopy.switchToLight : navCopy.switchToDark}
+              aria-label={saasTheme === 'dark' ? navCopy.switchToLight : navCopy.switchToDark}
+            >
+              <span className="theme-dot-mini" aria-hidden="true" />
+              <span>{saasTheme === 'dark' ? navCopy.themeLight : navCopy.themeDark}</span>
+            </button>
+            <button
+              type="button"
+              className="btn-ghost header-lang-btn"
+              onClick={handleToggleLang}
+              title={navCopy.switchLangLabel}
+              aria-label={navCopy.switchLangLabel}
+            >
+              {lang === 'id' ? 'ID' : 'EN'}
+            </button>
+          </div>
           <input
             ref={projectFileRef}
             type="file"
@@ -1604,7 +1625,7 @@ export const App: React.FC = () => {
             className="btn-ghost header-json-btn"
             onClick={() => {
               downloadProjectJson(settings, lyrics, layers);
-              setProjectStatus(lang === 'en' ? 'Project saved (.json)' : 'Project disimpan (.json)');
+              setProjectStatus(appT.projectSavedJson);
               window.setTimeout(() => setProjectStatus(null), 2400);
             }}
           >
@@ -1626,20 +1647,20 @@ export const App: React.FC = () => {
           </button>
 
           {/* Tablet-only sidebar switcher (900px - 1219px) */}
-          <div className="tablet-sidebar-switch" role="group" aria-label="Pilih Panel Samping">
+          <div className="tablet-sidebar-switch" role="group" aria-label={appT.tabletSwitchLabel}>
             <button
               type="button"
               className={mobileTab === 'lyrics' ? 'is-active' : ''}
               onClick={() => setMobileTab('lyrics')}
             >
-              Lirik
+              {appT.tabletLyrics}
             </button>
             <button
               type="button"
               className={mobileTab !== 'lyrics' ? 'is-active' : ''}
               onClick={() => setMobileTab('style')}
             >
-              Template & FX
+              {appT.tabletStyle}
             </button>
           </div>
         </div>
@@ -1648,6 +1669,7 @@ export const App: React.FC = () => {
       <Suspense fallback={routeFallback}>
         <div className={`studio-workspace tab-${mobileTab}`}>
           <LyricEditor
+            lang={lang}
             lyrics={lyrics}
             currentTime={currentTime}
             activeIndex={activeIndex}
@@ -1686,6 +1708,7 @@ export const App: React.FC = () => {
         />
 
         <StageCanvas
+          lang={lang}
           canvasRef={canvasRef}
           aspectRatio={settings.aspectRatio}
           beatMode={settings.beatMode}
@@ -1727,6 +1750,7 @@ export const App: React.FC = () => {
         />
 
         <InspectorPanel
+          lang={lang}
           settings={settings}
           layers={layers}
           selectedLayerId={selectedLayerId}
@@ -1760,27 +1784,27 @@ export const App: React.FC = () => {
       </Suspense>
 
       {/* Dedicated Mobile Bottom Navigation Bar (< 900px) */}
-      <nav className="mobile-bottom-nav" aria-label="Navigasi Studio Mobile">
+      <nav className="mobile-bottom-nav" aria-label={appT.mobileNavLabel}>
         <button
           type="button"
           className={mobileTab === 'stage' ? 'is-active' : ''}
           onClick={() => setMobileTab('stage')}
         >
-          <span>Stage</span>
+          <span>{appT.mobileStage}</span>
         </button>
         <button
           type="button"
           className={mobileTab === 'lyrics' ? 'is-active' : ''}
           onClick={() => setMobileTab('lyrics')}
         >
-          <span>Lirik & Audio</span>
+          <span>{appT.mobileLyrics}</span>
         </button>
         <button
           type="button"
           className={mobileTab === 'style' ? 'is-active' : ''}
           onClick={() => setMobileTab('style')}
         >
-          <span>Template & Export</span>
+          <span>{appT.mobileStyle}</span>
         </button>
       </nav>
 

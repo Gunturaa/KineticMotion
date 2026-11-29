@@ -7,10 +7,14 @@ import {
 } from '../lib/cloudProjects';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { trackEvent } from '../lib/analytics';
+import { AppLang, STUDIO_COPY } from '../lib/i18n';
+import type { SaasTheme } from './saas/SaasNavbar';
 import { TrashIcon } from './Icons';
 
 interface CloudModalProps {
   open: boolean;
+  lang?: AppLang;
+  theme?: SaasTheme;
   user: User | null;
   isPasswordRecovery?: boolean;
   activeProjectId: string | null;
@@ -27,6 +31,8 @@ interface CloudModalProps {
 
 export const CloudModal: React.FC<CloudModalProps> = ({
   open,
+  lang = 'id',
+  theme = 'dark',
   user,
   isPasswordRecovery = false,
   activeProjectId,
@@ -40,6 +46,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
   onOpenProject,
   onSignOut,
 }) => {
+  const t = STUDIO_COPY[lang].cloudModal;
   const [authMode, setAuthMode] = useState<'login' | 'signup' | 'forgot'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -60,7 +67,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
       const rows = await listCloudProjects();
       setProjects(rows);
     } catch (err) {
-      setListError(err instanceof Error ? err.message : 'Gagal memuat daftar proyek.');
+      setListError(err instanceof Error ? err.message : t.listFailed);
     } finally {
       setListLoading(false);
     }
@@ -96,9 +103,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
           typeof window !== 'undefined' ? `${window.location.origin}/dashboard` : undefined;
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
         if (error) throw error;
-        setAuthInfo(
-          'Link reset password sudah dikirim ke email kamu. Buka inbox lalu ikuti tautannya untuk membuat password baru.'
-        );
+        setAuthInfo(t.resetSentInfo);
       } else if (authMode === 'login') {
         const { error } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -112,12 +117,12 @@ export const CloudModal: React.FC<CloudModalProps> = ({
         });
         if (error) throw error;
         if (!data.session) {
-          setAuthInfo('Pendaftaran berhasil! Cek email kamu untuk konfirmasi akun sebelum login.');
+          setAuthInfo(t.signupConfirmInfo);
         }
       }
       setPassword('');
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Autentikasi gagal.');
+      setAuthError(err instanceof Error ? err.message : t.authFailed);
     } finally {
       setAuthLoading(false);
     }
@@ -143,11 +148,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
       });
       if (error) throw error;
     } catch (err) {
-      setAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Login Google belum aktif di konfigurasi Supabase Auth.'
-      );
+      setAuthError(err instanceof Error ? err.message : t.googleNotReady);
       setAuthLoading(false);
     }
   };
@@ -162,10 +163,10 @@ export const CloudModal: React.FC<CloudModalProps> = ({
       const { error } = await supabase.auth.updateUser({ password: newPassword });
       if (error) throw error;
       setNewPassword('');
-      setAuthInfo('Password baru berhasil disimpan! Kamu sudah bisa melanjutkan.');
+      setAuthInfo(t.passwordUpdated);
       onClearPasswordRecovery?.();
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Gagal memperbarui password.');
+      setAuthError(err instanceof Error ? err.message : t.passwordUpdateFailed);
     } finally {
       setAuthLoading(false);
     }
@@ -177,7 +178,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
       await onSaveCurrent(saveAsNew);
       await refreshProjects();
     } catch (err) {
-      setListError(err instanceof Error ? err.message : 'Gagal menyimpan ke cloud.');
+      setListError(err instanceof Error ? err.message : t.saveFailed);
     }
   };
 
@@ -187,16 +188,17 @@ export const CloudModal: React.FC<CloudModalProps> = ({
       await deleteCloudProject(rec);
       setProjects((prev) => prev.filter((p) => p.id !== rec.id));
     } catch (err) {
-      setListError(err instanceof Error ? err.message : 'Gagal menghapus proyek.');
+      setListError(err instanceof Error ? err.message : t.deleteFailed);
     }
   };
 
   return (
     <div
       className="modal-backdrop"
+      data-theme={theme}
       role="dialog"
       aria-modal="true"
-      aria-label="Akun dan Cloud Projects"
+      aria-label={t.dialogAria}
       onClick={() => {
         if (!isBusy) onClose();
       }}
@@ -205,36 +207,34 @@ export const CloudModal: React.FC<CloudModalProps> = ({
         <div className="modal-head">
           <h2>
             {isPasswordRecovery
-              ? 'Buat Password Baru'
+              ? t.titleRecovery
               : user
-                ? 'Cloud Projects (Supabase)'
+                ? t.titleProjects
                 : authMode === 'forgot'
-                  ? 'Reset Password'
-                  : 'Login / Daftar Akun'}
+                  ? t.titleForgot
+                  : t.titleAuth}
           </h2>
           <button
             type="button"
             className="btn-ghost"
             onClick={onClose}
             disabled={isBusy}
-            aria-label="Tutup modal"
+            aria-label={t.closeAria}
           >
-            Tutup
+            {t.close}
           </button>
         </div>
 
         {!isSupabaseConfigured ? (
           <div className="modal-body">
-            <p className="modal-muted">
-              Variabel <code>VITE_SUPABASE_URL</code> dan <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> belum diatur.
-            </p>
+            <p className="modal-muted">{t.notConfigured}</p>
           </div>
         ) : isPasswordRecovery ? (
           <div className="modal-body">
             <form className="field-stack" onSubmit={handleUpdateRecoveredPassword}>
               <div className="field-group">
                 <label htmlFor="auth-new-password" className="field-label">
-                  Password Baru
+                  {t.newPasswordLabel}
                 </label>
                 <input
                   id="auth-new-password"
@@ -244,7 +244,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                   autoComplete="new-password"
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Minimal 6 karakter"
+                  placeholder={t.passwordPlaceholder}
                 />
               </div>
 
@@ -260,7 +260,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
               )}
 
               <button type="submit" className="btn-accent" disabled={authLoading}>
-                {authLoading ? 'Menyimpan...' : 'Simpan Password Baru'}
+                {authLoading ? t.saving : t.saveNewPassword}
               </button>
             </form>
           </div>
@@ -290,14 +290,14 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                   d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
                 />
               </svg>
-              <span>{authLoading ? 'Menghubungkan ke Google...' : 'Lanjutkan dengan Google'}</span>
+              <span>{authLoading ? t.googleConnecting : t.googleBtn}</span>
             </button>
 
             <div className="auth-divider" role="separator">
-              <span>atau pakai email</span>
+              <span>{t.orEmail}</span>
             </div>
 
-            <div className="segmented-control" role="tablist">
+            <div className="segmented-control segmented-2" role="tablist">
               <button
                 type="button"
                 role="tab"
@@ -309,7 +309,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                   setAuthInfo(null);
                 }}
               >
-                Masuk
+                {t.tabLogin}
               </button>
               <button
                 type="button"
@@ -322,13 +322,13 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                   setAuthInfo(null);
                 }}
               >
-                Daftar Baru
+                {t.tabSignup}
               </button>
             </div>
 
             <form className="field-stack" onSubmit={handleAuthSubmit}>
               <div className="field-group">
-                <label htmlFor="auth-email" className="field-label">Email</label>
+                <label htmlFor="auth-email" className="field-label">{t.emailLabel}</label>
                 <input
                   id="auth-email"
                   type="email"
@@ -336,13 +336,13 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                   autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@email.com"
+                  placeholder={t.emailPlaceholder}
                 />
               </div>
 
               {authMode !== 'forgot' && (
                 <div className="field-group">
-                  <label htmlFor="auth-password" className="field-label">Password</label>
+                  <label htmlFor="auth-password" className="field-label">{t.passwordLabel}</label>
                   <input
                     id="auth-password"
                     type="password"
@@ -351,7 +351,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                     autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimal 6 karakter"
+                    placeholder={t.passwordPlaceholder}
                   />
                 </div>
               )}
@@ -369,12 +369,12 @@ export const CloudModal: React.FC<CloudModalProps> = ({
 
               <button type="submit" className="btn-accent" disabled={authLoading}>
                 {authLoading
-                  ? 'Memproses...'
+                  ? t.processing
                   : authMode === 'forgot'
-                    ? 'Kirim Link Reset Password'
+                    ? t.sendResetLink
                     : authMode === 'login'
-                      ? 'Masuk ke Akun'
-                      : 'Buat Akun Baru'}
+                      ? t.signInBtn
+                      : t.signUpBtn}
               </button>
 
               <button
@@ -386,7 +386,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                   setAuthInfo(null);
                 }}
               >
-                {authMode === 'forgot' ? 'Kembali ke Masuk' : 'Lupa password?'}
+                {authMode === 'forgot' ? t.backToLogin : t.forgotLink}
               </button>
             </form>
           </div>
@@ -394,22 +394,18 @@ export const CloudModal: React.FC<CloudModalProps> = ({
           <div className="modal-body">
             <div className="account-bar">
               <div>
-                <span className="account-label">Masuk sebagai</span>
+                <span className="account-label">{t.signedInAs}</span>
                 <strong className="account-email">{user.email}</strong>
               </div>
               <button type="button" className="btn-ghost" onClick={onSignOut} disabled={isBusy}>
-                Keluar
+                {t.signOut}
               </button>
             </div>
 
             <div className="cloud-save-box">
               <div className="cloud-save-info">
-                <strong>Proyek aktif: {currentTitle || 'Untitled'}</strong>
-                <span>
-                  {hasAudio
-                    ? 'Audio MP3/WAV + media layer akan ikut disimpan ke Supabase Storage.'
-                    : 'Simpan lirik, template, FX & layer ke cloud (upload audio dulu jika ingin menyertakan MP3).'}
-                </span>
+                <strong>{t.activeProject(currentTitle || 'Untitled')}</strong>
+                <span>{hasAudio ? t.saveDescWithAudio : t.saveDescNoAudio}</span>
               </div>
               <div className="cloud-save-actions">
                 <button
@@ -419,10 +415,10 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                   onClick={() => handleSave(false)}
                 >
                   {isBusy
-                    ? busyMessage || 'Menyimpan...'
+                    ? busyMessage || t.saving
                     : activeProjectId
-                      ? 'Update Proyek Ini'
-                      : 'Simpan ke Cloud'}
+                      ? t.updateProject
+                      : t.saveToCloud}
                 </button>
                 {activeProjectId && (
                   <button
@@ -431,7 +427,7 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                     disabled={isBusy}
                     onClick={() => handleSave(true)}
                   >
-                    Simpan Sebagai Baru
+                    {t.saveAsNew}
                   </button>
                 )}
               </div>
@@ -445,32 +441,35 @@ export const CloudModal: React.FC<CloudModalProps> = ({
 
             <div className="cloud-list-section">
               <div className="section-head">
-                <h2>Daftar Proyek Cloud ({projects.length})</h2>
+                <h2>{t.listHeading(projects.length)}</h2>
                 <button type="button" className="btn-ghost" onClick={refreshProjects} disabled={listLoading}>
-                  Refresh
+                  {t.refresh}
                 </button>
               </div>
 
               {listLoading ? (
-                <p className="modal-muted">Memuat daftar proyek...</p>
+                <p className="modal-muted">{t.loadingList}</p>
               ) : projects.length === 0 ? (
                 <div className="empty-state">
-                  <p>Belum ada proyek yang tersimpan di akun ini. Klik "Simpan ke Cloud" di atas.</p>
+                  <p>{t.emptyList}</p>
                 </div>
               ) : (
                 <div className="cloud-project-list">
                   {projects.map((rec) => {
                     const isCurrent = rec.id === activeProjectId;
-                    const updated = new Date(rec.updated_at).toLocaleString('id-ID', {
-                      dateStyle: 'short',
-                      timeStyle: 'short',
-                    });
+                    const updated = new Date(rec.updated_at).toLocaleString(
+                      lang === 'en' ? 'en-US' : 'id-ID',
+                      {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      }
+                    );
                     return (
                       <div key={rec.id} className={`cloud-project-row ${isCurrent ? 'is-current' : ''}`}>
                         <div className="cloud-project-meta">
                           <strong>{rec.title}</strong>
                           <span>
-                            {rec.artist || 'Tanpa Artis'} / {rec.audio_name ? `Audio: ${rec.audio_name}` : 'Tanpa Audio'} / {updated}
+                            {rec.artist || t.noArtist} / {rec.audio_name ? `Audio: ${rec.audio_name}` : t.noAudio} / {updated}
                           </span>
                         </div>
                         <div className="cloud-project-btns">
@@ -484,17 +483,17 @@ export const CloudModal: React.FC<CloudModalProps> = ({
                                 await onOpenProject(rec);
                                 onClose();
                               } catch (err) {
-                                setListError(err instanceof Error ? err.message : 'Gagal membuka proyek.');
+                                setListError(err instanceof Error ? err.message : t.openFailed);
                               }
                             }}
                           >
-                            Buka
+                            {t.open}
                           </button>
                           <button
                             type="button"
                             className="btn-icon-danger"
                             disabled={isBusy}
-                            aria-label={`Hapus proyek ${rec.title}`}
+                            aria-label={t.deleteAria(rec.title)}
                             onClick={() => handleDelete(rec)}
                           >
                             <TrashIcon size={14} />

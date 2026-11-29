@@ -1,8 +1,10 @@
 import React, { useRef, useState } from 'react';
+import { AppLang, STUDIO_COPY } from '../lib/i18n';
 import { LyricLine } from '../types';
 import { formatTime } from '../utils/lrc';
 
 interface WaveformTimelineProps {
+  lang?: AppLang;
   peaks: number[];
   lyrics: LyricLine[];
   currentTime: number;
@@ -19,6 +21,7 @@ interface WaveformTimelineProps {
 }
 
 export const WaveformTimeline: React.FC<WaveformTimelineProps> = ({
+  lang = 'id',
   peaks,
   lyrics,
   currentTime,
@@ -33,6 +36,7 @@ export const WaveformTimeline: React.FC<WaveformTimelineProps> = ({
   onMoveLyricTime,
   onChangeTrimRange,
 }) => {
+  const t = STUDIO_COPY[lang].waveform;
   const trackRef = useRef<HTMLDivElement>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [draggingHandle, setDraggingHandle] = useState<'start' | 'end' | null>(null);
@@ -133,7 +137,7 @@ export const WaveformTimeline: React.FC<WaveformTimelineProps> = ({
       ref={trackRef}
       className={`waveform-track ${isTrimMode ? 'is-trim-mode' : ''}`}
       role="slider"
-      aria-label={isTrimMode ? 'Pilih rentang Reff pada Waveform' : 'Waveform Timeline dan Marker Lirik'}
+      aria-label={isTrimMode ? t.ariaTrim : t.ariaNormal}
       aria-valuemin={viewStart}
       aria-valuemax={viewEnd}
       aria-valuenow={Number(currentTime.toFixed(2))}
@@ -180,8 +184,8 @@ export const WaveformTimeline: React.FC<WaveformTimelineProps> = ({
             type="button"
             className={`trim-handle trim-handle-start ${draggingHandle === 'start' ? 'is-dragging' : ''}`}
             style={{ left: `${trimStartPct}%` }}
-            title={`Mulai Reff: ${formatTime(safeTrimStart)} (geser untuk ubah)`}
-            aria-label={`Geser titik mulai klip (${formatTime(safeTrimStart)})`}
+            title={t.trimStartTitle(formatTime(safeTrimStart))}
+            aria-label={t.trimStartAria(formatTime(safeTrimStart))}
             onPointerDown={(e) => handleTrimPointerDown(e, 'start')}
             onPointerMove={(e) => handleTrimPointerMove(e, 'start')}
             onPointerUp={(e) => handleTrimPointerUp(e, 'start')}
@@ -192,8 +196,8 @@ export const WaveformTimeline: React.FC<WaveformTimelineProps> = ({
             type="button"
             className={`trim-handle trim-handle-end ${draggingHandle === 'end' ? 'is-dragging' : ''}`}
             style={{ left: `${trimEndPct}%` }}
-            title={`Selesai Reff: ${formatTime(safeTrimEnd)} (geser untuk ubah)`}
-            aria-label={`Geser titik selesai klip (${formatTime(safeTrimEnd)})`}
+            title={t.trimEndTitle(formatTime(safeTrimEnd))}
+            aria-label={t.trimEndAria(formatTime(safeTrimEnd))}
             onPointerDown={(e) => handleTrimPointerDown(e, 'end')}
             onPointerMove={(e) => handleTrimPointerMove(e, 'end')}
             onPointerUp={(e) => handleTrimPointerUp(e, 'end')}
@@ -215,8 +219,8 @@ export const WaveformTimeline: React.FC<WaveformTimelineProps> = ({
               type="button"
               className={`lyric-marker ${isDragging ? 'is-dragging' : ''}`}
               style={{ left: `${pct}%` }}
-              title={`#${idx + 1} [${formatTime(line.time)}] ${line.text} (geser untuk ubah waktu)`}
-              aria-label={`Marker lirik ${idx + 1}: ${line.text}`}
+              title={t.markerTitle(idx + 1, formatTime(line.time), line.text)}
+              aria-label={t.markerAria(idx + 1, line.text)}
               onPointerDown={(e) => handleMarkerPointerDown(e, line.id)}
               onPointerMove={(e) => handleMarkerPointerMove(e, line.id)}
               onPointerUp={(e) => handleMarkerPointerUp(e, line.id)}

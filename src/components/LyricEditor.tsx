@@ -6,6 +6,7 @@ import {
   searchLrclib,
   transcribeAudioWithAi,
 } from '../lib/autoLyrics';
+import { AppLang, STUDIO_COPY } from '../lib/i18n';
 import { LyricLine, StylePresetId } from '../types';
 import {
   exportToLrc,
@@ -18,6 +19,7 @@ import { PlusIcon, SyncIcon, TrashIcon, UploadIcon } from './Icons';
 import type { ClipMode } from './StageCanvas';
 
 interface LyricEditorProps {
+  lang?: AppLang;
   lyrics: LyricLine[];
   currentTime: number;
   activeIndex: number;
@@ -51,6 +53,7 @@ interface LyricEditorProps {
 }
 
 export const LyricEditor: React.FC<LyricEditorProps> = ({
+  lang = 'id',
   lyrics,
   currentTime,
   activeIndex,
@@ -82,6 +85,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   onTapSync,
   onLoadSample,
 }) => {
+  const t = STUDIO_COPY[lang].lyrics;
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkText, setBulkText] = useState('');
 
@@ -183,10 +187,10 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
       const res = await searchLrclib(searchQuery, audioDuration);
       setSearchResults(res);
       if (res.length === 0) {
-        setSearchError('Tidak ditemukan di LRCLIB. Coba kata kunci lain atau pakai AI Transcribe.');
+        setSearchError(t.searchNotFound);
       }
     } catch (err) {
-      setSearchError(err instanceof Error ? err.message : 'Gagal mencari lirik.');
+      setSearchError(err instanceof Error ? err.message : t.searchFailed);
     } finally {
       setSearchLoading(false);
     }
@@ -207,7 +211,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
     setAiInfo(null);
 
     if (!audioFile) {
-      setAiError('Upload file audio MP3/WAV dulu di bagian atas.');
+      setAiError(t.aiUploadErr);
       return;
     }
     if (!isSignedIn) {
@@ -229,13 +233,13 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
       if (shouldSlice) {
         onSeek(clipStart);
         setAiInfo(
-          `Deteksi ${result.lines.length} baris di rentang ${formatTime(clipStart)} - ${formatTime(clipEnd)} (${result.language}).`
+          t.aiDetectedRange(result.lines.length, formatTime(clipStart), formatTime(clipEnd), result.language)
         );
       } else {
-        setAiInfo(`Berhasil mendeteksi ${result.lines.length} baris lirik (${result.language}).`);
+        setAiInfo(t.aiDetectedAll(result.lines.length, result.language));
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal mentranskrip audio.';
+      const msg = err instanceof Error ? err.message : t.aiFailed;
       setAiError(msg);
     } finally {
       setAiLoading(false);
@@ -323,7 +327,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
       {
         id: `line-${Date.now()}`,
         time: Number(lastTime.toFixed(2)),
-        text: 'BARIS LIRIK BARU',
+        text: t.newLinePlaceholder,
       },
     ];
     onUpdateLyrics(next);
@@ -334,10 +338,10 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
   };
 
   return (
-    <aside className="panel panel-left" aria-label="Editor Lirik dan Media">
+    <aside className="panel panel-left" aria-label={t.panelAria}>
       <div className="panel-section">
         <div className="section-head">
-          <h2>Media & Audio</h2>
+          <h2>{t.mediaTitle}</h2>
         </div>
 
         <div className="media-grid">
@@ -359,16 +363,16 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
               onClick={() => audioInputRef.current?.click()}
             >
               <UploadIcon size={15} />
-              <span>{audioName ? audioName : 'Upload Audio (MP3/WAV)'}</span>
+              <span>{audioName ? audioName : t.uploadAudio}</span>
             </button>
             {!audioName && (
               <button
                 type="button"
                 className="btn-ghost"
                 onClick={onLoadDemoAudio}
-                title="Muat beat demo 120 BPM bebas royalti untuk langsung coba playback & export"
+                title={t.demoAudioTitle}
               >
-                Audio Demo
+                {t.demoAudio}
               </button>
             )}
           </div>
@@ -390,7 +394,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
             onClick={() => coverInputRef.current?.click()}
           >
             <UploadIcon size={15} />
-            <span>{coverName ? coverName : 'Upload Cover Art (Opsional)'}</span>
+            <span>{coverName ? coverName : t.uploadCover}</span>
           </button>
 
           <input
@@ -411,16 +415,16 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
               onClick={() => bgInputRef.current?.click()}
             >
               <UploadIcon size={15} />
-              <span>{bgMediaName ? `BG: ${bgMediaName}` : 'Ganti Background (Video/GIF/Foto)'}</span>
+              <span>{bgMediaName ? t.bgPrefix(bgMediaName) : t.bgUpload}</span>
             </button>
             {bgMediaName && (
               <button
                 type="button"
                 className="btn-ghost"
                 onClick={onClearBackground}
-                title="Hapus media background dan kembali ke warna template"
+                title={t.clearBgTitle}
               >
-                Reset
+                {t.reset}
               </button>
             )}
           </div>
@@ -430,7 +434,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
         {autoSuggestion && (
           <div className="auto-match-banner" role="status">
             <div className="auto-match-text">
-              <strong>Lirik Synced Ditemukan</strong>
+              <strong>{t.autoMatchTitle}</strong>
               <span>
                 {autoSuggestion.trackName} / {autoSuggestion.artistName}
               </span>
@@ -441,14 +445,14 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                 className="btn-accent btn-mini-action"
                 onClick={() => handleSelectLrclib(autoSuggestion)}
               >
-                Pakai
+                {t.applyBtn}
               </button>
               <button
                 type="button"
                 className="btn-ghost"
                 onClick={onDismissSuggestion}
               >
-                Tutup
+                {t.closeBtn}
               </button>
             </div>
           </div>
@@ -457,7 +461,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 
       <div className="panel-section panel-lyrics-wrap">
         <div className="section-head">
-          <h2>Timeline Lirik ({lyrics.length})</h2>
+          <h2>{t.timelineTitle(lyrics.length)}</h2>
           <div className="head-actions">
             <input
               ref={lrcInputRef}
@@ -481,7 +485,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                 setBulkOpen((v) => !v);
               }}
             >
-              {bulkOpen ? 'Tutup' : 'Tempel'}
+              {bulkOpen ? t.closeBtn : t.pasteBtn}
             </button>
           </div>
         </div>
@@ -493,14 +497,14 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
             className={`btn-auto-tab ${autoPanel === 'lrclib' ? 'is-active' : ''}`}
             onClick={() => setAutoPanel((p) => (p === 'lrclib' ? 'none' : 'lrclib'))}
           >
-            Cari LRC (Gratis)
+            {t.searchLrcTab}
           </button>
           <button
             type="button"
             className={`btn-auto-tab ${autoPanel === 'ai' ? 'is-active' : ''}`}
             onClick={() => setAutoPanel((p) => (p === 'ai' ? 'none' : 'ai'))}
           >
-            AI Transcribe
+            {t.aiTranscribeTab}
           </button>
         </div>
 
@@ -509,13 +513,13 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
             <form className="auto-search-form" onSubmit={handleSearchLrclib}>
               <input
                 type="text"
-                aria-label="Cari judul lagu atau artis di LRCLIB"
+                aria-label={t.searchAria}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Judul lagu / Artis (misal: Neck Deep December)"
+                placeholder={t.searchPlaceholder}
               />
               <button type="submit" className="btn-accent btn-mini-action" disabled={searchLoading}>
-                {searchLoading ? '...' : 'Cari'}
+                {searchLoading ? '...' : t.searchBtn}
               </button>
             </form>
 
@@ -558,9 +562,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 
         {autoPanel === 'ai' && (
           <div className="auto-drawer">
-            <p className="auto-drawer-desc">
-              Deteksi lirik & timestamp langsung dari audio MP3 lewat Groq Whisper (cocok untuk lagu cover, remix, atau yang belum ada di LRCLIB).
-            </p>
+            <p className="auto-drawer-desc">{t.aiDesc}</p>
 
             {audioFile && (
               <div className="ai-range-box">
@@ -574,8 +576,11 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                         disabled={aiLoading}
                       />
                       <span>
-                        Khusus rentang {formatTime(clipStart)} - {formatTime(clipEnd)} (
-                        {Math.max(0.5, clipEnd - clipStart).toFixed(1)}s)
+                        {t.aiRangeLabel(
+                          formatTime(clipStart),
+                          formatTime(clipEnd),
+                          Math.max(0.5, clipEnd - clipStart).toFixed(1)
+                        )}
                       </span>
                     </label>
                     <button
@@ -584,19 +589,19 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                       onClick={onOpenTrimmer}
                       disabled={aiLoading}
                     >
-                      Ubah Rentang
+                      {t.aiEditRange}
                     </button>
                   </>
                 ) : (
                   <div className="ai-range-tip">
-                    <span>Butuh bagian reff saja?</span>
+                    <span>{t.aiNeedChorus}</span>
                     <button
                       type="button"
                       className="btn-tool-chip is-highlight"
                       onClick={onOpenTrimmer}
                       disabled={aiLoading}
                     >
-                      Pilih Rentang Reff
+                      {t.aiPickChorus}
                     </button>
                   </div>
                 )}
@@ -605,12 +610,12 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 
             <div className="ai-controls-row">
               <select
-                aria-label="Bahasa audio untuk AI Transcribe"
+                aria-label={t.aiLangAria}
                 value={aiLang}
                 onChange={(e) => setAiLang(e.target.value)}
                 disabled={aiLoading}
               >
-                <option value="auto">Bahasa: Auto</option>
+                <option value="auto">{t.aiLangAuto}</option>
                 <option value="id">Indonesia</option>
                 <option value="en">English</option>
                 <option value="ja">Japanese</option>
@@ -622,19 +627,17 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                 disabled={aiLoading || !audioFile}
                 onClick={handleRunAiTranscribe}
               >
-                {aiLoading ? 'Mentranskrip...' : hasPartialClip && useRangeForAi ? 'AI Reff' : 'Mulai AI'}
+                {aiLoading ? t.aiBusy : hasPartialClip && useRangeForAi ? t.aiRunChorus : t.aiRunAll}
               </button>
             </div>
 
-            {!audioFile && (
-              <p className="modal-muted">Upload file MP3/WAV dulu di atas sebelum menjalankan AI Transcribe.</p>
-            )}
+            {!audioFile && <p className="modal-muted">{t.aiUploadFirst}</p>}
 
             {aiError === 'AUTH_REQUIRED' ? (
               <div className="ai-auth-prompt">
-                <span>Login dulu untuk menggunakan AI Transcribe.</span>
+                <span>{t.aiAuthPrompt}</span>
                 <button type="button" className="btn-ghost" onClick={onOpenLogin}>
-                  Buka Login
+                  {t.aiOpenLogin}
                 </button>
               </div>
             ) : aiError ? (
@@ -658,7 +661,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
             onClick={onToggleSyncMode}
           >
             <SyncIcon size={15} />
-            <span>{isSyncMode ? 'Stop Tap-to-Sync' : 'Mode Tap-to-Sync (Space)'}</span>
+            <span>{isSyncMode ? t.stopSync : t.startSync}</span>
           </button>
           {isSyncMode && (
             <button
@@ -666,7 +669,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
               className="btn-accent"
               onClick={onTapSync}
             >
-              Tandai Baris #{syncPointer + 1}
+              {t.markLine(syncPointer + 1)}
             </button>
           )}
 
@@ -677,9 +680,9 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                   type="button"
                   className={`btn-tool-chip ${cutMode ? 'is-highlight' : ''}`}
                   onClick={handleToggleCutMode}
-                  title="Pilih baris awal dan akhir reff untuk membuang baris lainnya dalam 2 klik"
+                  title={t.cutChorusTitle}
                 >
-                  {cutMode ? 'Tutup Potong' : 'Potong Reff'}
+                  {cutMode ? t.cutClose : t.cutOpen}
                 </button>
               )}
               {cutUndoBackup && (
@@ -687,9 +690,9 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                   type="button"
                   className="btn-tool-chip is-highlight"
                   onClick={handleUndoCutLyrics}
-                  title="Kembalikan seluruh baris lirik sebelum dipotong"
+                  title={t.undoCutTitle}
                 >
-                  Urungkan Potong
+                  {t.undoCut}
                 </button>
               )}
               {firstTime > 1.5 && (
@@ -697,24 +700,24 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                   type="button"
                   className="btn-tool-chip is-highlight"
                   onClick={handleNormalizeZero}
-                  title="Geser semua timestamp agar mulai dari 00:00.20 (untuk audio potongan)"
+                  title={t.shiftZeroTitle}
                 >
-                  Geser ke 00:00
+                  {t.shiftZero}
                 </button>
               )}
               <button
                 type="button"
                 className="btn-tool-chip"
                 onClick={onFitClipToLyrics}
-                title="Potong rentang Play & Export sesuai awal-akhir lirik (untuk audio lagu penuh)"
+                title={t.fitClipTitle}
               >
-                Set Clip ke Lirik
+                {t.fitClip}
               </button>
               <button
                 type="button"
                 className="btn-tool-chip"
                 onClick={() => handleShift(-0.5)}
-                title="Majukan semua lirik 0.5 detik"
+                title={t.shiftBackTitle}
               >
                 -0.5s
               </button>
@@ -722,7 +725,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                 type="button"
                 className="btn-tool-chip"
                 onClick={() => handleShift(0.5)}
-                title="Mundurkan semua lirik 0.5 detik"
+                title={t.shiftFwdTitle}
               >
                 +0.5s
               </button>
@@ -730,7 +733,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                 type="button"
                 className="btn-tool-chip"
                 onClick={handleDownloadLrc}
-                title="Unduh lirik sebagai file .lrc"
+                title={t.downloadLrcTitle}
               >
                 .LRC
               </button>
@@ -739,9 +742,9 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
         </div>
 
         {cutMode && lyrics.length >= 2 && (
-          <div className="cut-lyrics-banner" role="region" aria-label="Potong Daftar Lirik Reff">
+          <div className="cut-lyrics-banner" role="region" aria-label={t.cutRegionAria}>
             <div className="cut-lyrics-info">
-              <strong>Potong Cepat Lirik (Khusus Reff)</strong>
+              <strong>{t.cutBannerTitle}</strong>
               <span>
                 {cutStartIdx !== null && cutEndIdx !== null
                   ? (() => {
@@ -750,11 +753,16 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                       const startT = lyrics[s]?.time ?? 0;
                       const lastLine = lyrics[e];
                       const endT = lastLine?.endTime ?? (lastLine?.time ?? startT) + 2.8;
-                      return `Baris #${s + 1} - #${e + 1} (${e - s + 1} baris, ~${Math.max(1, endT - startT).toFixed(1)}s)`;
+                      return t.cutSelectedSummary(
+                        s + 1,
+                        e + 1,
+                        e - s + 1,
+                        Math.max(1, endT - startT).toFixed(1)
+                      );
                     })()
                   : cutStartIdx !== null
-                  ? `Awal: #${cutStartIdx + 1} [${formatTime(lyrics[cutStartIdx].time)}]. Sekarang klik "Akhir" di baris penutup.`
-                  : 'Klik tombol "Awal" di baris pertama reff, lalu "Akhir" di baris terakhir.'}
+                  ? t.cutNeedEnd(cutStartIdx + 1, formatTime(lyrics[cutStartIdx].time))
+                  : t.cutInstruction}
               </span>
             </div>
             <div className="cut-lyrics-actions">
@@ -764,10 +772,10 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                 disabled={cutStartIdx === null || cutEndIdx === null}
                 onClick={handleApplyCutLyrics}
               >
-                Ambil Bagian Ini
+                {t.cutApply}
               </button>
               <button type="button" className="btn-ghost" onClick={handleToggleCutMode}>
-                Batal
+                {t.cancel}
               </button>
             </div>
           </div>
@@ -776,18 +784,18 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
         {bulkOpen && (
           <form className="bulk-form" onSubmit={handleApplyBulk}>
             <label htmlFor="bulk-lyrics-input" className="field-label">
-              Tempel lirik polos atau format [mm:ss.xx]
+              {t.bulkLabel}
             </label>
             <textarea
               id="bulk-lyrics-input"
               rows={6}
               value={bulkText}
               onChange={(e) => setBulkText(e.target.value)}
-              placeholder="[00:01.20] Baris pertama&#10;[00:03.50] Baris kedua"
+              placeholder={t.bulkPlaceholder}
             />
             <div className="bulk-actions">
               <button type="submit" className="btn-accent">
-                Terapkan Lirik
+                {t.bulkApply}
               </button>
             </div>
           </form>
@@ -795,13 +803,13 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 
         {lyrics.length === 0 ? (
           <div className="empty-state">
-            <p>Belum ada baris lirik di timeline.</p>
+            <p>{t.emptyText}</p>
             <div className="empty-actions">
               <button type="button" className="btn-accent" onClick={handleAddLine}>
-                Tambah Baris
+                {t.addLineShort}
               </button>
               <button type="button" className="btn-surface" onClick={onLoadSample}>
-                Muat Contoh
+                {t.loadSample}
               </button>
             </div>
           </div>
@@ -837,14 +845,14 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                         className={`btn-cut-pick ${minCut === idx ? 'is-picked' : ''}`}
                         onClick={() => handlePickCutBoundary(idx, 'start')}
                       >
-                        Awal
+                        {t.cutStartBtn}
                       </button>
                       <button
                         type="button"
                         className={`btn-cut-pick ${maxCut === idx ? 'is-picked' : ''}`}
                         onClick={() => handlePickCutBoundary(idx, 'end')}
                       >
-                        Akhir
+                        {t.cutEndBtn}
                       </button>
                     </div>
                   )}
@@ -853,7 +861,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                       type="button"
                       className="time-pill"
                       onClick={() => onSeek(line.time)}
-                      title="Lompat ke timestamp ini"
+                      title={t.jumpTimeTitle}
                     >
                       {formatTime(line.time)}
                     </button>
@@ -862,7 +870,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                       type="number"
                       step="0.05"
                       min="0"
-                      aria-label={`Timestamp baris ${idx + 1} dalam detik`}
+                      aria-label={t.timeInputAria(idx + 1)}
                       className="time-input"
                       value={line.time}
                       onChange={(e) => {
@@ -874,7 +882,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                     />
 
                     <select
-                      aria-label={`Preset gaya baris ${idx + 1}`}
+                      aria-label={t.presetSelectAria(idx + 1)}
                       className="preset-mini"
                       value={line.presetOverride ?? ''}
                       onChange={(e) =>
@@ -883,7 +891,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                         })
                       }
                     >
-                      <option value="">Global</option>
+                      <option value="">{t.presetGlobal}</option>
                       <option value="codin-red-macro">Red Cursor Macro (Ref)</option>
                       <option value="malfurra-autocomplete">Autocomplete VS (Ref)</option>
                       <option value="codin-sketch-code">Fairy.js Sketch (Ref)</option>
@@ -916,7 +924,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
                     <button
                       type="button"
                       className="btn-icon-danger"
-                      aria-label={`Hapus baris ${idx + 1}`}
+                      aria-label={t.deleteLineAria(idx + 1)}
                       onClick={() => handleDeleteLine(line.id)}
                     >
                       <TrashIcon size={14} />
@@ -925,7 +933,7 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 
                   <input
                     type="text"
-                    aria-label={`Teks lirik baris ${idx + 1}`}
+                    aria-label={t.lyricTextAria(idx + 1)}
                     className="lyric-text-input"
                     value={line.text}
                     onChange={(e) => handleLineChange(line.id, { text: e.target.value })}
@@ -938,10 +946,10 @@ export const LyricEditor: React.FC<LyricEditorProps> = ({
 
         <button type="button" className="btn-surface btn-add-line" onClick={handleAddLine}>
           <PlusIcon size={15} />
-          <span>Tambah Baris Lirik</span>
+          <span>{t.addLineFull}</span>
         </button>
         <p className="emphasis-tip">
-          Tips: apit kata dengan <code>*bintang*</code> untuk efek highlight ekstra.
+          {t.emphasisPrefix} <code>{t.emphasisToken}</code> {t.emphasisSuffix}
         </p>
       </div>
     </aside>

@@ -1,9 +1,11 @@
 import React, { useRef, useState } from 'react';
 import { isGifAsset } from '../engine/gifDecoder';
+import { AppLang, STUDIO_COPY } from '../lib/i18n';
 import { LayerItem } from '../types';
 import { formatTime } from '../utils/lrc';
 
 interface LayerTimelineTracksProps {
+  lang?: AppLang;
   layers: LayerItem[];
   selectedLayerId: string | null;
   viewStart: number;
@@ -27,6 +29,7 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 export const LayerTimelineTracks: React.FC<LayerTimelineTracksProps> = ({
+  lang = 'id',
   layers,
   selectedLayerId,
   viewStart,
@@ -36,6 +39,7 @@ export const LayerTimelineTracks: React.FC<LayerTimelineTracksProps> = ({
   onSelectLayer,
   onUpdateLayer,
 }) => {
+  const t = STUDIO_COPY[lang].layerTracks;
   const laneRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<TrackDrag | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -112,7 +116,7 @@ export const LayerTimelineTracks: React.FC<LayerTimelineTracksProps> = ({
   };
 
   return (
-    <div className="layer-tracks-wrap" aria-label="Track Durasi Layer Media">
+    <div className="layer-tracks-wrap" aria-label={t.wrapAria}>
       <div ref={laneRef} className="layer-tracks-list">
         {trackLayers.map((layer) => {
           const isSelected = layer.id === selectedLayerId;
@@ -131,7 +135,7 @@ export const LayerTimelineTracks: React.FC<LayerTimelineTracksProps> = ({
               <div
                 className={`layer-clip-bar type-${isGif ? 'gif' : layer.type} ${isSelected ? 'is-selected' : ''} ${draggingId === layer.id ? 'is-dragging' : ''}`}
                 style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
-                title={`${layer.name}: ${formatTime(effStart)} - ${formatTime(effEnd)} (geser untuk pindah, tarik pinggir untuk atur durasi)`}
+                title={t.clipTitle(layer.name, formatTime(effStart), formatTime(effEnd))}
                 onPointerDown={(e) => beginDrag(e, layer, 'body')}
                 onPointerMove={moveDrag}
                 onPointerUp={endDrag}
@@ -140,7 +144,7 @@ export const LayerTimelineTracks: React.FC<LayerTimelineTracksProps> = ({
                 <button
                   type="button"
                   className="clip-trim-edge edge-left"
-                  aria-label={`Tarik mulai tampil ${layer.name}`}
+                  aria-label={t.trimLeftAria(layer.name)}
                   onPointerDown={(e) => beginDrag(e, layer, 'left')}
                   onPointerMove={moveDrag}
                   onPointerUp={endDrag}
@@ -155,7 +159,7 @@ export const LayerTimelineTracks: React.FC<LayerTimelineTracksProps> = ({
                 <button
                   type="button"
                   className="clip-trim-edge edge-right"
-                  aria-label={`Tarik selesai tampil ${layer.name}`}
+                  aria-label={t.trimRightAria(layer.name)}
                   onPointerDown={(e) => beginDrag(e, layer, 'right')}
                   onPointerMove={moveDrag}
                   onPointerUp={endDrag}
