@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KINETIC // OpenMotion Showcase Studio (9:16 · 60FPS)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #08080a;
+      --surface: #0f0f14;
+      --card: #14141b;
+      --border: #262634;
+      --ink: #f5f4f0;
+      --muted: #9c9aa8;
+      --vermilion: #ff3b1d;
+      --vermilion-dark: #c42912;
+      --green: #4ade80;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: radial-gradient(circle at 50% 100%, rgba(255, 59, 29, 0.14), transparent 48%), var(--bg);
+      color: var(--ink);
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 390px;
+      gap: 28px;
+      padding: 24px 32px;
+      align-items: center;
+    }
+
+    @media (max-width: 960px) {
+      body { grid-template-columns: 1fr; padding: 16px; }
+    }
+
+    .stage-shell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .phone-frame {
+      position: relative;
+      height: min(82vh, 840px);
+      aspect-ratio: 9 / 16;
+      border-radius: 22px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #08080a;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.72);
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 13px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--vermilion);
+    }
+
+    h1 {
+      font-size: 24px;
+      line-height: 1.2;
+      letter-spacing: -0.025em;
+    }
+
+    .specs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .spec {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 8px;
+      text-align: center;
+    }
+
+    .spec strong {
+      display: block;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 14px;
+      color: var(--ink);
+    }
+
+    .spec span {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .chapters {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .chapter-btn {
+      width: 100%;
+      text-align: left;
+      background: var(--card);
+      border: 1px solid var(--border);
+      color: var(--ink);
+      border-radius: 10px;
+      padding: 10px 12px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      transition: border-color 0.16s ease, background 0.16s ease;
+    }
+
+    .chapter-btn:hover,
+    .chapter-btn.active {
+      border-color: var(--vermilion);
+      background: rgba(255, 59, 29, 0.12);
+    }
+
+    .chapter-btn time {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .btn {
+      flex: 1;
+      text-align: center;
+      text-decoration: none;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--ink);
+    }
+
+    .btn-primary {
+      background: var(--vermilion);
+      border-color: var(--vermilion);
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <main class="stage-shell">
+    <div class="phone-frame" data-composition-id="kinetic-showcase-9x16" data-start="0" data-duration="34.6" data-width="1080" data-height="1920" data-fps="60">
+      <video id="player" src="./kinetic-showcase-9x16.mp4" controls playsinline preload="auto"></video>
+    </div>
+  </main>
+
+  <aside class="panel">
+    <div class="brand">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span>OPENMOTION // SHOWCASE DECK</span>
+    </div>
+    <h1>KINETIC Showcase Video (9:16 · 1080p60 + ElevenLabs VO)</h1>
+
+    <div class="specs">
+      <div class="spec"><strong>1080×1920</strong><span>Reels / TikTok</span></div>
+      <div class="spec"><strong>60 FPS</strong><span>120 BPM + VO</span></div>
+      <div class="spec"><strong>34.6s</strong><span>H.264 + AAC</span></div>
+    </div>
+
+    <div class="chapters" id="chapters">
+      <button class="chapter-btn" data-time="0"><span>01 · Hook & Live Canvas Per Kata</span><time>00:00</time></button>
+      <button class="chapter-btn" data-time="6"><span>02 · 27 Template (4 Kategori)</span><time>00:06</time></button>
+      <button class="chapter-btn" data-time="13"><span>03 · Waveform Trimmer & AI Sync</span><time>00:13</time></button>
+      <button class="chapter-btn" data-time="20.5"><span>04 · Gizmo Kanvas & Live FX</span><time>00:20</time></button>
+      <button class="chapter-btn" data-time="26.5"><span>05 · Export ProRes Alpha & CTA</span><time>00:26</time></button>
+    </div>
+
+    <div class="actions">
+      <a class="btn btn-primary" href="./kinetic-showcase-9x16.mp4" download="kinetic-showcase-9x16.mp4">Download MP4</a>
+      <a class="btn" href="https://www.kinetic.web.id/" target="_blank" rel="noopener">Buka kinetic.web.id</a>
+    </div>
+  </aside>
+
+  <script>
+    const video = document.getElementById('player');
+    const buttons = Array.from(document.querySelectorAll('.chapter-btn'));
+
+    buttons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        video.currentTime = parseFloat(btn.dataset.time || '0');
+        video.play();
+      });
+    });
+
+    video.addEventListener('timeupdate', () => {
+      const t = video.currentTime;
+      let activeIdx = 0;
+      buttons.forEach((btn, idx) => {
+        if (t >= parseFloat(btn.dataset.time || '0')) activeIdx = idx;
+      });
+      buttons.forEach((btn, idx) => btn.classList.toggle('active', idx === activeIdx));
+    });
+  </script>
+</body>
+</html>
