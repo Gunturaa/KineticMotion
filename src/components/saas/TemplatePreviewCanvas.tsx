@@ -16,6 +16,7 @@ export type SaasRoute =
   | '/templates'
   | '/docs'
   | '/dashboard'
+  | '/admin'
   | '/editor'
   | '/privacy'
   | '/terms';

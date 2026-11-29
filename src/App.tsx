@@ -32,9 +32,13 @@ const DashboardPage = lazy(() =>
 const DocsPage = lazy(() =>
   import('./components/saas/DocsPage').then((m) => ({ default: m.DocsPage }))
 );
+const AdminPage = lazy(() =>
+  import('./components/saas/AdminPage').then((m) => ({ default: m.AdminPage }))
+);
 const LegalPage = lazy(() =>
   import('./components/saas/LegalPage').then((m) => ({ default: m.LegalPage }))
 );
+import { checkIsCurrentUserAdmin, trackEvent } from './lib/analytics';
 import {
   guessTrackFromFilename,
   LrclibResult,
@@ -140,6 +144,7 @@ function resolveRouteFromPathname(pathname: string): SaasRoute {
   if (clean === '/templates') return '/templates';
   if (clean === '/docs') return '/docs';
   if (clean === '/dashboard') return '/dashboard';
+  if (clean === '/admin') return '/admin';
   if (clean === '/editor') return '/editor';
   if (clean === '/privacy') return '/privacy';
   if (clean === '/terms') return '/terms';
@@ -222,6 +227,7 @@ export const App: React.FC = () => {
 
   // Supabase Auth & Cloud Project state
   const [user, setUser] = useState<User | null>(null);
+  const [isAdminUser, setIsAdminUser] = useState(false);
   const [cloudModalOpen, setCloudModalOpen] = useState(false);
   const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
   const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(null);
@@ -281,13 +287,29 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Keep document.title and <html lang> synced with active route & language
+  // Keep document.title and <html lang> synced with active route & language, and track page views
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = lang;
       document.title = ROUTE_TITLES_I18N[lang][route];
     }
-  }, [lang, route]);
+    trackEvent('page_view', route, { lang, theme: saasTheme });
+  }, [lang, route, saasTheme]);
+
+  // Verify admin role strictly via Postgres RPC whenever user changes
+  useEffect(() => {
+    let active = true;
+    if (!user) {
+      setIsAdminUser(false);
+      return;
+    }
+    void checkIsCurrentUserAdmin().then((ok) => {
+      if (active) setIsAdminUser(ok);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   // Subscribe to Supabase Auth session state
   useEffect(() => {
@@ -567,6 +589,7 @@ export const App: React.FC = () => {
   const handleLoadDemoAudio = async () => {
     const demoFile = generateDemoBeatWavFile(16, 120);
     await handleAudioUpload(demoFile);
+    trackEvent('demo_audio_load', '/editor', { lang, theme: saasTheme });
     setSettings((s) => ({
       ...s,
       title: s.title || 'NIGHT SHIFT',
@@ -828,10 +851,15 @@ export const App: React.FC = () => {
 
   const handleUseTemplateFromSaas = useCallback(
     (tpl: MotionTemplate) => {
+      trackEvent('template_select', route, {
+        lang,
+        theme: saasTheme,
+        meta: { templateId: tpl.id, templateName: tpl.name },
+      });
       handleApplyTemplate(tpl);
       navigate('/editor', `?template=${encodeURIComponent(tpl.id)}`);
     },
-    [handleApplyTemplate, navigate]
+    [handleApplyTemplate, lang, navigate, route, saasTheme]
   );
 
   const handleUpdateLayer = useCallback((id: string, patch: Partial<LayerItem>) => {
@@ -1146,6 +1174,11 @@ export const App: React.FC = () => {
 
     try {
       const { fps, resolution, format } = settings.exportConfig;
+      trackEvent('export_start', '/editor', {
+        lang,
+        theme: saasTheme,
+        meta: { format, resolution, fps, templateId: settings.templateId },
+      });
       const targetDims = getExportDimensions(settings.aspectRatio, resolution);
       canvas.width = targetDims.width;
       canvas.height = targetDims.height;
@@ -1280,6 +1313,11 @@ export const App: React.FC = () => {
               }
 
               const outBlob = await outRes.blob();
+              trackEvent('export_complete', '/editor', {
+                lang,
+                theme: saasTheme,
+                meta: { format: targetFormat, resolution, fps },
+              });
               setExportExt(targetExt);
               setExportHasAudio(Boolean(audioFileRef.current));
               setExportUrl(URL.createObjectURL(outBlob));
@@ -1305,6 +1343,11 @@ export const App: React.FC = () => {
               format: targetFormat,
               onStatus: (msg) => setExportStatusText(msg),
             });
+            trackEvent('export_complete', '/editor', {
+              lang,
+              theme: saasTheme,
+              meta: { format: targetFormat, resolution, fps },
+            });
             setExportExt(result.ext);
             setExportHasAudio(Boolean(audioFileRef.current));
             setExportUrl(URL.createObjectURL(result.blob));
@@ -1319,6 +1362,11 @@ export const App: React.FC = () => {
           }
         }
 
+        trackEvent('export_complete', '/editor', {
+          lang,
+          theme: saasTheme,
+          meta: { format: actualExt, resolution, fps },
+        });
         setExportExt(actualExt);
         setExportHasAudio(audioTracksIncluded);
         setExportUrl(URL.createObjectURL(recordedBlob));
@@ -1449,6 +1497,7 @@ export const App: React.FC = () => {
           theme={saasTheme}
           lang={lang}
           user={user}
+          isAdmin={isAdminUser}
           hasLocalProject={Boolean(savedBoot)}
           localProjectTitle={settings.title}
           activeCloudProjectId={activeCloudProjectId}
@@ -1460,6 +1509,23 @@ export const App: React.FC = () => {
           onOpenAuth={() => setCloudModalOpen(true)}
           onOpenCloudProject={handleOpenCloudProject}
           onSignOut={handleSignOut}
+        />
+        {cloudModalNode}
+      </Suspense>
+    );
+  }
+
+  if (route === '/admin') {
+    return (
+      <Suspense fallback={routeFallback}>
+        <AdminPage
+          theme={saasTheme}
+          lang={lang}
+          user={user}
+          onNavigate={(next) => navigate(next)}
+          onToggleTheme={handleToggleSaasTheme}
+          onToggleLang={handleToggleLang}
+          onOpenAuth={() => setCloudModalOpen(true)}
         />
         {cloudModalNode}
       </Suspense>

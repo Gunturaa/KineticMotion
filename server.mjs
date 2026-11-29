@@ -29,19 +29,60 @@ const MIME_TYPES = {
 };
 
 const audioUploads = new Map();
+const MAX_UPLOAD_BYTES = 150 * 1024 * 1024; // 150 MB hard cap against disk exhaustion
+const UPLOAD_TTL_MS = 10 * 60 * 1000;
+
+function cleanupStaleUploads() {
+  const now = Date.now();
+  for (const [id, entry] of audioUploads.entries()) {
+    if (now - entry.createdAt > UPLOAD_TTL_MS) {
+      audioUploads.delete(id);
+      if (entry.path && fs.existsSync(entry.path)) {
+        fs.promises.unlink(entry.path).catch(() => {});
+      }
+    }
+  }
+}
+
+setInterval(cleanupStaleUploads, 5 * 60 * 1000).unref();
 
 function safeJobId(raw) {
   const s = Array.isArray(raw) ? raw[0] : raw || '';
   return s.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || `job_${Date.now()}`;
 }
 
-function writeRequestToFile(req, destPath) {
+function writeRequestToFile(req, destPath, maxBytes = MAX_UPLOAD_BYTES) {
   return new Promise((resolve, reject) => {
+    let received = 0;
+    let settled = false;
     const ws = fs.createWriteStream(destPath);
+
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      ws.destroy();
+      fs.promises.unlink(destPath).catch(() => {});
+      reject(err);
+    };
+
+    req.on('data', (chunk) => {
+      received += chunk.length;
+      if (received > maxBytes) {
+        req.pause();
+        const err = new Error('Payload too large');
+        err.statusCode = 413;
+        fail(err);
+      }
+    });
+    req.on('error', fail);
+    ws.on('error', fail);
+    ws.on('finish', () => {
+      if (!settled) {
+        settled = true;
+        resolve();
+      }
+    });
     req.pipe(ws);
-    ws.on('finish', () => resolve());
-    ws.on('error', reject);
-    req.on('error', reject);
   });
 }
 
@@ -68,15 +109,16 @@ async function handleAudioUpload(req, res) {
   }
   try {
     const jobId = safeJobId(req.headers['x-job-id']);
-    const extHeader = String(req.headers['x-audio-ext'] || 'mp3').replace(/[^a-zA-Z0-9]/g, '') || 'mp3';
+    const extHeader = String(req.headers['x-audio-ext'] || 'mp3').replace(/[^a-zA-Z0-9]/g, '').slice(0, 8) || 'mp3';
     const audioPath = path.join(os.tmpdir(), `kinetic-${jobId}-audio.${extHeader}`);
     await writeRequestToFile(req, audioPath);
-    audioUploads.set(jobId, audioPath);
+    audioUploads.set(jobId, { path: audioPath, createdAt: Date.now() });
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ ok: true }));
   } catch (err) {
-    res.writeHead(500, { 'Content-Type': 'text/plain' });
-    res.end(err instanceof Error ? err.message : 'Failed to store audio');
+    const status = err && err.statusCode === 413 ? 413 : 500;
+    res.writeHead(status, { 'Content-Type': 'text/plain' });
+    res.end(status === 413 ? 'Audio file exceeds maximum size limit.' : 'Failed to store audio.');
   }
 }
 
@@ -98,7 +140,8 @@ async function handleRenderMp4(req, res) {
 
   const videoPath = path.join(os.tmpdir(), `kinetic-${jobId}-video.${inExt}`);
   const outPath = path.join(os.tmpdir(), `kinetic-${jobId}-out.${outExt}`);
-  const audioPath = audioUploads.get(jobId);
+  const audioEntry = audioUploads.get(jobId);
+  const audioPath = audioEntry ? audioEntry.path : undefined;
 
   try {
     const ffmpegPath = ffmpegStatic;
@@ -177,8 +220,9 @@ async function handleRenderMp4(req, res) {
     });
     res.end(outBuf);
   } catch (err) {
-    res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end(err instanceof Error ? err.message : 'MP4 conversion failed');
+    const status = err && err.statusCode === 413 ? 413 : 500;
+    res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end(status === 413 ? 'Video payload exceeds maximum size limit.' : 'Video conversion failed.');
   } finally {
     audioUploads.delete(jobId);
     for (const p of [videoPath, outPath, audioPath]) {
@@ -189,18 +233,25 @@ async function handleRenderMp4(req, res) {
   }
 }
 
+function applySecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+}
+
 function serveStatic(req, res, pathname) {
   const safePath = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '');
-  let filePath = path.join(DIST_DIR, safePath === '/' ? 'index.html' : safePath);
+  let filePath = path.resolve(DIST_DIR, safePath === '/' ? 'index.html' : safePath.replace(/^\/+/, ''));
+  const resolvedDist = path.resolve(DIST_DIR);
 
-  if (!filePath.startsWith(DIST_DIR)) {
+  if (filePath !== resolvedDist && !filePath.startsWith(resolvedDist + path.sep)) {
     res.writeHead(403, { 'Content-Type': 'text/plain' });
     res.end('Forbidden');
     return;
   }
 
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = path.join(DIST_DIR, 'index.html');
+    filePath = path.join(resolvedDist, 'index.html');
   }
 
   if (!fs.existsSync(filePath)) {
@@ -209,6 +260,7 @@ function serveStatic(req, res, pathname) {
     return;
   }
 
+  applySecurityHeaders(res);
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_TYPES[ext] || 'application/octet-stream';
   res.writeHead(200, { 'Content-Type': contentType });

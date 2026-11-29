@@ -15,6 +15,7 @@ interface DashboardPageProps {
   lang: AppLang;
   theme: SaasTheme;
   user: User | null;
+  isAdmin?: boolean;
   hasLocalProject: boolean;
   localProjectTitle: string;
   activeCloudProjectId: string | null;
@@ -46,6 +47,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   lang,
   theme,
   user,
+  isAdmin = false,
   hasLocalProject,
   localProjectTitle,
   activeCloudProjectId,
@@ -126,6 +128,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <p>{user ? t.subSignedIn(user.email || '') : t.subGuest}</p>
           </div>
           <div className="saas-header-cta-group">
+            {isAdmin && (
+              <a
+                href="/admin"
+                className="saas-btn-outline"
+                onClick={(e) => handleLinkClick(e, '/admin')}
+              >
+                {lang === 'en' ? 'Admin Analytics' : 'Admin Analitik'}
+              </a>
+            )}
             <a
               href="/templates"
               className="saas-btn-outline"

@@ -90,21 +90,50 @@ export function downloadProjectJson(
   URL.revokeObjectURL(url);
 }
 
+const MAX_PROJECT_JSON_BYTES = 5 * 1024 * 1024;
+
+function sanitizeImportedAssetSrc(src: unknown): string | undefined {
+  if (typeof src !== 'string' || !src.trim()) return undefined;
+  const trimmed = src.trim();
+  // Allow embedded template raster/SVG data URLs only (strip javascript:, http:, or unknown external trackers)
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|svg\+xml)[;,]/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.supabase.co')) {
+      return trimmed;
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export async function parseProjectFile(file: File): Promise<SavedProjectPayload> {
+  if (file.size > MAX_PROJECT_JSON_BYTES) {
+    throw new Error('Ukuran file project terlalu besar (maksimal 5 MB).');
+  }
   const text = await file.text();
   const parsed = JSON.parse(text) as Partial<SavedProjectPayload>;
   if (!parsed || !parsed.settings || !Array.isArray(parsed.lyrics) || !Array.isArray(parsed.layers)) {
     throw new Error('Format file project tidak valid.');
   }
+  const safeLayers: LayerItem[] = parsed.layers.slice(0, 40).map((raw) => ({
+    ...raw,
+    assetSrc: sanitizeImportedAssetSrc(raw.assetSrc),
+  }));
   return {
     version: parsed.version ?? 1,
     savedAt: parsed.savedAt ?? new Date().toISOString(),
     settings: {
       ...parsed.settings,
+      cameraMode: parsed.settings.cameraMode ?? 'line',
+      typingMode: parsed.settings.typingMode ?? 'flow',
       fx: { ...DEFAULT_POST_FX, ...(parsed.settings.fx ?? {}) },
       exportConfig: { ...DEFAULT_EXPORT_CONFIG, ...(parsed.settings.exportConfig ?? {}) },
     },
-    lyrics: parsed.lyrics,
-    layers: parsed.layers,
+    lyrics: parsed.lyrics.slice(0, 1000),
+    layers: safeLayers,
   };
 }
