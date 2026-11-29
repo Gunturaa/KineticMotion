@@ -1793,6 +1793,79 @@
   max-width: 100%;
 }
 
+.saas-admin-meter-track {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--s-surface);
+  border: 1px solid var(--s-divider);
+  overflow: hidden;
+}
+
+.saas-admin-meter-fill {
+  height: 100%;
+  border-radius: 6px;
+  background: var(--s-free-ink);
+  transition: width 0.25s ease;
+}
+
+.saas-admin-meter-fill.is-warn {
+  background: var(--s-accent-fill);
+}
+
+.saas-admin-stat-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.saas-admin-stat-grid > div {
+  background: var(--s-surface);
+  border: 1px solid var(--s-divider);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.saas-admin-stat-grid dt {
+  font-size: 11px;
+  color: var(--s-ink-muted);
+  margin-bottom: 4px;
+}
+
+.saas-admin-stat-grid dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--s-ink);
+}
+
+.saas-admin-limit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--s-divider);
+}
+
+.saas-admin-limit-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.saas-admin-limit-input {
+  max-width: 120px;
+  min-height: 38px;
+}
+
+.saas-admin-limit-note {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--s-free-ink);
+}
+
 @media (max-width: 1039px) {
   .saas-admin-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

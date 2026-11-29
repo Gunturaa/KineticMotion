@@ -26,6 +26,27 @@ export interface AdminAnalyticsPayload {
     total_users: number;
     new_users_period: number;
     total_cloud_projects: number;
+    max_cloud_projects_per_user?: number;
+  };
+  storage?: {
+    bucket: string;
+    quota_mb: number;
+    total_bytes: number;
+    total_files: number;
+    audio_bytes: number;
+    audio_files: number;
+    media_bytes: number;
+    media_files: number;
+    db_size_bytes: number;
+    top_users: { email: string; files: number; bytes: number }[];
+  };
+  ai_transcribe?: {
+    daily_limit: number;
+    used_today: number;
+    used_period: number;
+    unique_users_period: number;
+    total_audio_bytes_period: number;
+    top_users_today: { email: string; used_today: number }[];
   };
   daily_series: { day: string; views: number; visitors: number; exports: number }[];
   top_pages: { path: string; views: number; visitors: number }[];
@@ -145,4 +166,49 @@ export async function fetchAdminAnalytics(daysBack = 30): Promise<AdminAnalytics
     throw new Error(error.message);
   }
   return data as AdminAnalyticsPayload;
+}
+
+export async function updateAdminSetting(
+  key: 'ai_transcribe_daily_limit' | 'storage_quota_mb' | 'max_cloud_projects_per_user',
+  value: number
+): Promise<{ key: string; value: number }> {
+  if (!supabase) {
+    throw new Error('Supabase belum dikonfigurasi.');
+  }
+  const { data, error } = await supabase.rpc('update_admin_setting', {
+    p_key: key,
+    p_value: value,
+  });
+  if (error) {
+    throw new Error(error.message);
+  }
+  return data as { key: string; value: number };
+}
+
+export interface AiQuotaCheckResult {
+  allowed: boolean;
+  used: number;
+  limit: number;
+  remaining: number;
+  is_admin?: boolean;
+  message?: string;
+}
+
+export async function consumeAiTranscribeQuota(
+  audioBytes: number,
+  language: string
+): Promise<AiQuotaCheckResult | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('consume_ai_transcribe_quota', {
+    p_audio_bytes: Math.max(0, Math.round(audioBytes)),
+    p_language: language || 'auto',
+  });
+  if (error) {
+    // If migration has not been applied yet, do not crash existing transcription flow
+    if (error.code === 'PGRST202' || error.message.includes('consume_ai_transcribe_quota')) {
+      return null;
+    }
+    throw new Error(error.message);
+  }
+  return data as AiQuotaCheckResult;
 }

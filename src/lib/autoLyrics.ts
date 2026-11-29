@@ -1,6 +1,7 @@
 import { sliceAudioToWavFile } from '../engine/audio';
 import { LyricLine } from '../types';
 import { parseLyricsInput } from '../utils/lrc';
+import { consumeAiTranscribeQuota, trackEvent } from './analytics';
 import { supabase } from './supabase';
 
 export interface LrclibResult {
@@ -114,6 +115,15 @@ export async function transcribeAudioWithAi(
     ? await sliceAudioToWavFile(audioFile, range.start, range.end)
     : audioFile;
 
+  // Enforce per-user daily AI Transcribe quota in Supabase Postgres
+  const quota = await consumeAiTranscribeQuota(uploadFile.size, language);
+  if (quota && !quota.allowed) {
+    throw new Error(
+      quota.message ||
+        `Batas AI Transcribe harian (${quota.limit}x/hari) sudah tercapai. Coba lagi besok atau gunakan Cari Lirik LRCLIB.`
+    );
+  }
+
   const formData = new FormData();
   formData.append('file', uploadFile, uploadFile.name);
   formData.append('language', language);
@@ -171,6 +181,14 @@ export async function transcribeAudioWithAi(
       };
     })
     .filter((line) => maxEnd === null || line.time < maxEnd + 0.25);
+
+  trackEvent('ai_transcribe', '/editor', {
+    meta: {
+      language: String(data.language ?? language),
+      sliced: useRange,
+      bytes: uploadFile.size,
+    },
+  });
 
   return {
     lines: adjustedLines.length > 0 ? adjustedLines : rawLines,

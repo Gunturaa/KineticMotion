@@ -4,6 +4,7 @@ import {
   AdminAnalyticsPayload,
   checkIsCurrentUserAdmin,
   fetchAdminAnalytics,
+  updateAdminSetting,
 } from '../../lib/analytics';
 import type { AppLang } from '../../lib/i18n';
 import { SaasNavbar, SaasTheme } from './SaasNavbar';
@@ -30,6 +31,16 @@ function formatEventTime(iso: string, lang: AppLang): string {
   } catch {
     return iso;
   }
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(2)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
 }
 
 function formatEventLabel(type: string, lang: AppLang): string {
@@ -69,6 +80,10 @@ export const AdminPage: React.FC<AdminPageProps> = ({
   const [loading, setLoading] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const [aiLimitDraft, setAiLimitDraft] = useState<string>('5');
+  const [savingLimit, setSavingLimit] = useState<boolean>(false);
+  const [limitNotice, setLimitNotice] = useState<string | null>(null);
+
   const loadAnalytics = useCallback(
     async (period: number) => {
       if (!user) {
@@ -87,6 +102,9 @@ export const AdminPage: React.FC<AdminPageProps> = ({
         }
         const payload = await fetchAdminAnalytics(period);
         setData(payload);
+        if (payload.ai_transcribe) {
+          setAiLimitDraft(String(payload.ai_transcribe.daily_limit));
+        }
       } catch (err) {
         setErrorMsg(
           err instanceof Error
@@ -106,10 +124,48 @@ export const AdminPage: React.FC<AdminPageProps> = ({
     void loadAnalytics(daysBack);
   }, [daysBack, loadAnalytics]);
 
+  const handleSaveAiLimit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseInt(aiLimitDraft, 10);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 500) {
+      setLimitNotice(
+        lang === 'en'
+          ? 'Enter a number between 0 and 500.'
+          : 'Masukkan angka antara 0 sampai 500.'
+      );
+      return;
+    }
+    setSavingLimit(true);
+    setLimitNotice(null);
+    try {
+      const updated = await updateAdminSetting('ai_transcribe_daily_limit', parsed);
+      setLimitNotice(
+        lang === 'en'
+          ? `Saved! AI Transcribe limit is now ${updated.value}/day per user.`
+          : `Tersimpan! Limit AI Transcribe sekarang ${updated.value}x/hari per akun.`
+      );
+      await loadAnalytics(daysBack);
+    } catch (err) {
+      setLimitNotice(
+        err instanceof Error
+          ? err.message
+          : lang === 'en'
+            ? 'Failed to update limit.'
+            : 'Gagal memperbarui limit.'
+      );
+    } finally {
+      setSavingLimit(false);
+    }
+  };
+
   const maxDailyViews = Math.max(
     1,
     ...(data?.daily_series?.map((d) => Math.max(d.views, d.visitors)) ?? [1])
   );
+
+  const storageQuotaBytes = (data?.storage?.quota_mb ?? 1024) * 1024 * 1024;
+  const storageUsedBytes = data?.storage?.total_bytes ?? 0;
+  const storagePct = Math.min(100, Math.round((storageUsedBytes / Math.max(1, storageQuotaBytes)) * 1000) / 10);
 
   const isEn = lang === 'en';
 
@@ -132,8 +188,8 @@ export const AdminPage: React.FC<AdminPageProps> = ({
             <h1>{isEn ? 'Administrator Analytics' : 'Panel Analitik Administrator'}</h1>
             <p>
               {isEn
-                ? 'Private traffic, template popularity, video export metrics, and registered user overview for kinetic.web.id.'
-                : 'Pantau pengunjung harian, halaman ramai, template terpopuler, statistik export video, dan akun terdaftar di kinetic.web.id.'}
+                ? 'Private traffic, Supabase storage usage, AI Transcribe daily limits, template popularity, and registered accounts for kinetic.web.id.'
+                : 'Pantau pengunjung harian, pemakaian Supabase Storage, kuota & limit AI Transcribe, template terpopuler, dan akun terdaftar di kinetic.web.id.'}
             </p>
           </div>
 
@@ -158,7 +214,7 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 onClick={() => void loadAnalytics(daysBack)}
                 disabled={loading}
               >
-                {loading ? (isEn ? 'Refreshing...' : 'Memuat...') : isEn ? 'Refresh' : 'Refresh'}
+                {loading ? (isEn ? 'Refreshing...' : 'Memuat...') : 'Refresh'}
               </button>
             </div>
           )}
@@ -258,6 +314,159 @@ export const AdminPage: React.FC<AdminPageProps> = ({
                 </span>
               </article>
             </section>
+
+            {/* SUPABASE STORAGE & AI TRANSCRIBE QUOTA PANELS */}
+            <div className="saas-admin-split-grid">
+              {/* SUPABASE STORAGE PANEL */}
+              <section className="saas-admin-panel" aria-labelledby="storage-panel-heading">
+                <div className="saas-admin-panel-head">
+                  <h2 id="storage-panel-heading">
+                    {isEn ? 'Supabase Storage & Database' : 'Pemakaian Supabase Storage & Database'}
+                  </h2>
+                  <span className="saas-mono-spec">
+                    {formatBytes(storageUsedBytes)} / {data.storage?.quota_mb ?? 1024} MB ({storagePct}%)
+                  </span>
+                </div>
+
+                <div className="saas-admin-meter-track" aria-label="Storage usage">
+                  <div
+                    className={`saas-admin-meter-fill ${storagePct >= 80 ? 'is-warn' : ''}`}
+                    style={{ width: `${Math.max(storageUsedBytes > 0 ? 2 : 0, storagePct)}%` }}
+                  />
+                </div>
+
+                <dl className="saas-admin-stat-grid">
+                  <div>
+                    <dt>{isEn ? 'Total Files' : 'Total File'}</dt>
+                    <dd>{data.storage?.total_files ?? 0}</dd>
+                  </div>
+                  <div>
+                    <dt>{isEn ? 'Audio (MP3/WAV)' : 'Audio (MP3/WAV)'}</dt>
+                    <dd>
+                      {formatBytes(data.storage?.audio_bytes ?? 0)} ({data.storage?.audio_files ?? 0})
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{isEn ? 'Media Layers' : 'Media Layer'}</dt>
+                    <dd>
+                      {formatBytes(data.storage?.media_bytes ?? 0)} ({data.storage?.media_files ?? 0})
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{isEn ? 'Postgres DB Size' : 'Ukuran DB Postgres'}</dt>
+                    <dd>{formatBytes(data.storage?.db_size_bytes ?? 0)}</dd>
+                  </div>
+                </dl>
+
+                {data.storage && data.storage.top_users.length > 0 && (
+                  <>
+                    <span className="saas-mono-spec">
+                      {isEn ? 'Top Storage Accounts' : 'Akun Pemakai Storage Terbesar'}
+                    </span>
+                    <ul className="saas-admin-list">
+                      {data.storage.top_users.map((u) => (
+                        <li key={u.email}>
+                          <span>{u.email}</span>
+                          <span className="saas-mono-spec">
+                            {formatBytes(u.bytes)} · {u.files} file
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </section>
+
+              {/* AI TRANSCRIBE USAGE & LIMIT CONTROL PANEL */}
+              <section className="saas-admin-panel" aria-labelledby="ai-panel-heading">
+                <div className="saas-admin-panel-head">
+                  <h2 id="ai-panel-heading">
+                    {isEn ? 'AI Transcribe Usage & Daily Limit' : 'Pemakaian & Limit AI Transcribe'}
+                  </h2>
+                  <span className="saas-mono-spec">
+                    {data.ai_transcribe?.daily_limit === 0
+                      ? isEn
+                        ? 'Paused (0/day)'
+                        : 'Dijeda (0/hari)'
+                      : `${data.ai_transcribe?.daily_limit ?? 5}x / ${isEn ? 'user / day' : 'akun / hari'}`}
+                  </span>
+                </div>
+
+                <dl className="saas-admin-stat-grid">
+                  <div>
+                    <dt>{isEn ? 'Runs Today (WIB)' : 'Dipakai Hari Ini'}</dt>
+                    <dd>{data.ai_transcribe?.used_today ?? 0}x</dd>
+                  </div>
+                  <div>
+                    <dt>{isEn ? `Runs (${data.days_back}d)` : `Total (${data.days_back} hr)`}</dt>
+                    <dd>{data.ai_transcribe?.used_period ?? 0}x</dd>
+                  </div>
+                  <div>
+                    <dt>{isEn ? 'Unique Users' : 'Akun Unik'}</dt>
+                    <dd>{data.ai_transcribe?.unique_users_period ?? 0}</dd>
+                  </div>
+                  <div>
+                    <dt>{isEn ? 'Audio Processed' : 'Audio Diproses'}</dt>
+                    <dd>{formatBytes(data.ai_transcribe?.total_audio_bytes_period ?? 0)}</dd>
+                  </div>
+                </dl>
+
+                <form className="saas-admin-limit-form" onSubmit={handleSaveAiLimit}>
+                  <label htmlFor="admin-ai-limit-input" className="saas-field-label">
+                    {isEn
+                      ? 'Daily limit per user (0 = temporarily pause, admin is exempt)'
+                      : 'Limit harian per akun (0 = jeda sementara, admin bebas limit)'}
+                  </label>
+                  <div className="saas-admin-limit-row">
+                    <input
+                      id="admin-ai-limit-input"
+                      type="number"
+                      min={0}
+                      max={500}
+                      className="saas-search-input saas-admin-limit-input"
+                      value={aiLimitDraft}
+                      onChange={(e) => setAiLimitDraft(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="saas-btn-primary saas-btn-sm"
+                      disabled={savingLimit}
+                    >
+                      {savingLimit
+                        ? isEn
+                          ? 'Saving...'
+                          : 'Menyimpan...'
+                        : isEn
+                          ? 'Save Limit'
+                          : 'Simpan Limit'}
+                    </button>
+                  </div>
+                  {limitNotice && (
+                    <p className="saas-admin-limit-note" role="status">
+                      {limitNotice}
+                    </p>
+                  )}
+                </form>
+
+                {data.ai_transcribe && data.ai_transcribe.top_users_today.length > 0 && (
+                  <>
+                    <span className="saas-mono-spec">
+                      {isEn ? 'AI Transcribe Usage Today' : 'Pemakai AI Transcribe Hari Ini'}
+                    </span>
+                    <ul className="saas-admin-list">
+                      {data.ai_transcribe.top_users_today.map((u) => (
+                        <li key={u.email}>
+                          <span>{u.email}</span>
+                          <span className="saas-mono-spec">
+                            {u.used_today} / {data.ai_transcribe?.daily_limit ?? 5}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </section>
+            </div>
 
             {/* DAILY 14-DAY TRAFFIC CHART */}
             <section className="saas-admin-panel" aria-labelledby="daily-chart-heading">

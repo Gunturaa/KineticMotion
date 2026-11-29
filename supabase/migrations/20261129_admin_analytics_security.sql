@@ -1,12 +1,14 @@
 -- ============================================================================
 -- KINETIC (kinetic.web.id)
--- Private Administrator Analytics, Admin Allowlist & Database-Side Quota Guard
+-- Private Administrator Analytics, Supabase Storage Meter, AI Transcribe Quota
+-- & Database-Side Project Limit Guard
 -- Follow Supabase Security & Postgres Best Practices:
 --   1. RLS enabled on all public tables.
---   2. Zero public SELECT/UPDATE/DELETE access on admin_users & analytics_events.
+--   2. Zero public SELECT/UPDATE/DELETE access on admin_users, app_settings,
+--      ai_transcribe_usage, and analytics_events.
 --   3. SECURITY DEFINER RPCs lock search_path = '' and verify auth.uid() against
 --      auth.users + public.admin_users (never trusting user-editable metadata).
---   4. Execute revoked from PUBLIC and anon on admin RPCs.
+--   4. Execute revoked from PUBLIC and anon on admin & quota RPCs.
 -- ============================================================================
 
 -- 1. Private Admin Allowlist (no public policies = invisible via Data API)
@@ -16,11 +18,44 @@ CREATE TABLE IF NOT EXISTS public.admin_users (
 );
 
 ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
-
--- Revoke direct table privileges from API roles as defense-in-depth
 REVOKE ALL ON TABLE public.admin_users FROM anon, authenticated;
 
--- 2. Privacy-Friendly Analytics Events (write-only for visitors, read-only via admin RPC)
+-- 2. Runtime App Settings (configurable by admin from /admin)
+CREATE TABLE IF NOT EXISTS public.app_settings (
+  key TEXT PRIMARY KEY CHECK (length(key) <= 64),
+  int_value INT NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.app_settings FROM anon, authenticated;
+
+INSERT INTO public.app_settings (key, int_value)
+VALUES
+  ('ai_transcribe_daily_limit', 5),
+  ('storage_quota_mb', 1024),
+  ('max_cloud_projects_per_user', 10)
+ON CONFLICT (key) DO NOTHING;
+
+-- 3. Per-User AI Transcribe Usage Log (enforces daily rate limits)
+CREATE TABLE IF NOT EXISTS public.ai_transcribe_usage (
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  audio_bytes INT NOT NULL DEFAULT 0 CHECK (audio_bytes >= 0),
+  language TEXT NOT NULL DEFAULT 'auto' CHECK (length(language) <= 16)
+);
+
+ALTER TABLE public.ai_transcribe_usage ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.ai_transcribe_usage FROM anon, authenticated;
+
+CREATE INDEX IF NOT EXISTS idx_ai_transcribe_usage_user_created
+  ON public.ai_transcribe_usage (user_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_ai_transcribe_usage_created
+  ON public.ai_transcribe_usage (created_at DESC);
+
+-- 4. Privacy-Friendly Analytics Events (write-only for visitors, read-only via admin RPC)
 CREATE TABLE IF NOT EXISTS public.analytics_events (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -47,7 +82,6 @@ CREATE TABLE IF NOT EXISTS public.analytics_events (
 
 ALTER TABLE public.analytics_events ENABLE ROW LEVEL SECURITY;
 
--- Performance indexes for fast time-window admin aggregations
 CREATE INDEX IF NOT EXISTS idx_analytics_events_created_at
   ON public.analytics_events (created_at DESC);
 
@@ -57,7 +91,6 @@ CREATE INDEX IF NOT EXISTS idx_analytics_events_type_created
 CREATE INDEX IF NOT EXISTS idx_analytics_events_session_created
   ON public.analytics_events (session_id, created_at DESC);
 
--- Visitors (anon & signed-in) may ONLY insert events; never read/modify/delete rows
 GRANT INSERT ON TABLE public.analytics_events TO anon, authenticated;
 REVOKE SELECT, UPDATE, DELETE ON TABLE public.analytics_events FROM anon, authenticated;
 
@@ -72,7 +105,7 @@ CREATE POLICY "Allow validated analytics insert"
     AND length(path) <= 120
   );
 
--- 3. Admin Verification Helper (checks verified auth.users email against admin_users)
+-- 5. Admin Verification Helper (checks verified auth.users email against admin_users)
 CREATE OR REPLACE FUNCTION public.is_current_user_admin()
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -107,7 +140,124 @@ $$;
 REVOKE ALL ON FUNCTION public.is_current_user_admin() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.is_current_user_admin() TO authenticated;
 
--- 4. Admin-Only Aggregated Analytics RPC
+-- 6. AI Transcribe Daily Rate-Limit Guard & Usage Recorder
+CREATE OR REPLACE FUNCTION public.consume_ai_transcribe_quota(
+  p_audio_bytes INT DEFAULT 0,
+  p_language TEXT DEFAULT 'auto'
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_uid UUID := auth.uid();
+  v_is_admin BOOLEAN;
+  v_limit INT;
+  v_today TIMESTAMPTZ := date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta';
+  v_used INT;
+BEGIN
+  IF v_uid IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  v_is_admin := public.is_current_user_admin();
+
+  SELECT COALESCE(int_value, 5)
+    INTO v_limit
+    FROM public.app_settings
+   WHERE key = 'ai_transcribe_daily_limit';
+
+  IF v_limit IS NULL THEN
+    v_limit := 5;
+  END IF;
+
+  SELECT count(*)
+    INTO v_used
+    FROM public.ai_transcribe_usage
+   WHERE user_id = v_uid
+     AND created_at >= v_today;
+
+  IF NOT v_is_admin AND v_limit <= 0 THEN
+    RETURN jsonb_build_object(
+      'allowed', FALSE,
+      'used', v_used,
+      'limit', 0,
+      'remaining', 0,
+      'is_admin', FALSE,
+      'message', 'AI Transcribe sedang dinonaktifkan sementara oleh admin. Gunakan Cari Lirik LRCLIB.'
+    );
+  END IF;
+
+  IF NOT v_is_admin AND v_used >= v_limit THEN
+    RETURN jsonb_build_object(
+      'allowed', FALSE,
+      'used', v_used,
+      'limit', v_limit,
+      'remaining', 0,
+      'is_admin', FALSE,
+      'message', format('Batas AI Transcribe harian (%sx/hari) sudah tercapai. Coba lagi besok atau gunakan Cari Lirik LRCLIB.', v_limit)
+    );
+  END IF;
+
+  INSERT INTO public.ai_transcribe_usage (user_id, audio_bytes, language)
+  VALUES (
+    v_uid,
+    GREATEST(0, COALESCE(p_audio_bytes, 0)),
+    left(COALESCE(NULLIF(trim(p_language), ''), 'auto'), 16)
+  );
+
+  RETURN jsonb_build_object(
+    'allowed', TRUE,
+    'used', v_used + 1,
+    'limit', v_limit,
+    'remaining', CASE WHEN v_is_admin THEN 999 ELSE GREATEST(0, v_limit - (v_used + 1)) END,
+    'is_admin', v_is_admin
+  );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.consume_ai_transcribe_quota(INT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.consume_ai_transcribe_quota(INT, TEXT) TO authenticated;
+
+-- 7. Admin Setting Updater (e.g. adjust AI Transcribe daily limit live from /admin)
+CREATE OR REPLACE FUNCTION public.update_admin_setting(p_key TEXT, p_value INT)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_clamped INT;
+BEGIN
+  IF NOT public.is_current_user_admin() THEN
+    RAISE EXCEPTION 'permission denied for admin settings' USING ERRCODE = '42501';
+  END IF;
+
+  IF p_key = 'ai_transcribe_daily_limit' THEN
+    v_clamped := GREATEST(0, LEAST(COALESCE(p_value, 5), 500));
+  ELSIF p_key = 'storage_quota_mb' THEN
+    v_clamped := GREATEST(100, LEAST(COALESCE(p_value, 1024), 102400));
+  ELSIF p_key = 'max_cloud_projects_per_user' THEN
+    v_clamped := GREATEST(1, LEAST(COALESCE(p_value, 10), 200));
+  ELSE
+    RAISE EXCEPTION 'Unsupported setting key: %', p_key USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.app_settings (key, int_value, updated_at)
+  VALUES (p_key, v_clamped, now())
+  ON CONFLICT (key) DO UPDATE
+    SET int_value = EXCLUDED.int_value,
+        updated_at = now();
+
+  RETURN jsonb_build_object('key', p_key, 'value', v_clamped, 'updated_at', now());
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.update_admin_setting(TEXT, INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.update_admin_setting(TEXT, INT) TO authenticated;
+
+-- 8. Admin-Only Aggregated Analytics, Storage Meter & AI Transcribe Quota RPC
 CREATE OR REPLACE FUNCTION public.get_admin_analytics(days_back INT DEFAULT 30)
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -118,11 +268,21 @@ DECLARE
   v_days INT := GREATEST(1, LEAST(COALESCE(days_back, 30), 90));
   v_since TIMESTAMPTZ := now() - make_interval(days => v_days);
   v_today TIMESTAMPTZ := date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta';
+  v_ai_limit INT;
+  v_storage_quota_mb INT;
+  v_max_projects INT;
   v_result JSONB;
 BEGIN
   IF NOT public.is_current_user_admin() THEN
     RAISE EXCEPTION 'permission denied for admin analytics' USING ERRCODE = '42501';
   END IF;
+
+  SELECT COALESCE(int_value, 5) INTO v_ai_limit
+    FROM public.app_settings WHERE key = 'ai_transcribe_daily_limit';
+  SELECT COALESCE(int_value, 1024) INTO v_storage_quota_mb
+    FROM public.app_settings WHERE key = 'storage_quota_mb';
+  SELECT COALESCE(int_value, 10) INTO v_max_projects
+    FROM public.app_settings WHERE key = 'max_cloud_projects_per_user';
 
   SELECT jsonb_build_object(
     'days_back', v_days,
@@ -162,7 +322,93 @@ BEGIN
       ),
       'total_users', (SELECT count(*) FROM auth.users),
       'new_users_period', (SELECT count(*) FROM auth.users WHERE created_at >= v_since),
-      'total_cloud_projects', (SELECT count(*) FROM public.projects)
+      'total_cloud_projects', (SELECT count(*) FROM public.projects),
+      'max_cloud_projects_per_user', COALESCE(v_max_projects, 10)
+    ),
+    'storage', jsonb_build_object(
+      'bucket', 'project-media',
+      'quota_mb', COALESCE(v_storage_quota_mb, 1024),
+      'total_bytes', COALESCE((
+        SELECT sum(COALESCE((metadata->>'size')::bigint, 0))
+        FROM storage.objects
+        WHERE bucket_id = 'project-media'
+      ), 0),
+      'total_files', (
+        SELECT count(*)
+        FROM storage.objects
+        WHERE bucket_id = 'project-media'
+      ),
+      'audio_bytes', COALESCE((
+        SELECT sum(COALESCE((metadata->>'size')::bigint, 0))
+        FROM storage.objects
+        WHERE bucket_id = 'project-media' AND name LIKE '%/audio.%'
+      ), 0),
+      'audio_files', (
+        SELECT count(*)
+        FROM storage.objects
+        WHERE bucket_id = 'project-media' AND name LIKE '%/audio.%'
+      ),
+      'media_bytes', COALESCE((
+        SELECT sum(COALESCE((metadata->>'size')::bigint, 0))
+        FROM storage.objects
+        WHERE bucket_id = 'project-media' AND name NOT LIKE '%/audio.%'
+      ), 0),
+      'media_files', (
+        SELECT count(*)
+        FROM storage.objects
+        WHERE bucket_id = 'project-media' AND name NOT LIKE '%/audio.%'
+      ),
+      'db_size_bytes', pg_database_size(current_database()),
+      'top_users', COALESCE((
+        SELECT jsonb_agg(row_to_json(su))
+        FROM (
+          SELECT
+            COALESCE(u.email, split_part(o.name, '/', 1)) AS email,
+            count(*) AS files,
+            sum(COALESCE((o.metadata->>'size')::bigint, 0)) AS bytes
+          FROM storage.objects o
+          LEFT JOIN auth.users u
+            ON split_part(o.name, '/', 1) ~* '^[0-9a-f-]{36}$'
+           AND u.id = split_part(o.name, '/', 1)::uuid
+          WHERE o.bucket_id = 'project-media'
+          GROUP BY 1
+          ORDER BY bytes DESC
+          LIMIT 8
+        ) su
+      ), '[]'::jsonb)
+    ),
+    'ai_transcribe', jsonb_build_object(
+      'daily_limit', COALESCE(v_ai_limit, 5),
+      'used_today', (
+        SELECT count(*) FROM public.ai_transcribe_usage
+        WHERE created_at >= v_today
+      ),
+      'used_period', (
+        SELECT count(*) FROM public.ai_transcribe_usage
+        WHERE created_at >= v_since
+      ),
+      'unique_users_period', (
+        SELECT count(DISTINCT user_id) FROM public.ai_transcribe_usage
+        WHERE created_at >= v_since
+      ),
+      'total_audio_bytes_period', COALESCE((
+        SELECT sum(audio_bytes)::bigint FROM public.ai_transcribe_usage
+        WHERE created_at >= v_since
+      ), 0),
+      'top_users_today', COALESCE((
+        SELECT jsonb_agg(row_to_json(au))
+        FROM (
+          SELECT
+            COALESCE(u.email, a.user_id::text) AS email,
+            count(*) AS used_today
+          FROM public.ai_transcribe_usage a
+          LEFT JOIN auth.users u ON u.id = a.user_id
+          WHERE a.created_at >= v_today
+          GROUP BY 1
+          ORDER BY used_today DESC
+          LIMIT 8
+        ) au
+      ), '[]'::jsonb)
     ),
     'daily_series', COALESCE((
       SELECT jsonb_agg(row_to_json(d) ORDER BY d.day ASC)
@@ -264,7 +510,7 @@ $$;
 REVOKE ALL ON FUNCTION public.get_admin_analytics(INT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_admin_analytics(INT) TO authenticated;
 
--- 5. Database-Enforced Free Project Quota Trigger (prevents client-side bypass via PostgREST)
+-- 9. Database-Enforced Free Project Quota Trigger (reads dynamic limit from app_settings)
 CREATE OR REPLACE FUNCTION public.enforce_free_project_limit()
 RETURNS TRIGGER
 LANGUAGE plpgsql
@@ -273,13 +519,19 @@ SET search_path = ''
 AS $$
 DECLARE
   v_count INT;
+  v_limit INT;
 BEGIN
+  SELECT COALESCE(int_value, 10)
+    INTO v_limit
+    FROM public.app_settings
+   WHERE key = 'max_cloud_projects_per_user';
+
   SELECT count(*) INTO v_count
     FROM public.projects
    WHERE user_id = NEW.user_id;
 
-  IF v_count >= 10 THEN
-    RAISE EXCEPTION 'Free plan limit reached: maximum 10 cloud projects per account.'
+  IF v_count >= COALESCE(v_limit, 10) THEN
+    RAISE EXCEPTION 'Free plan limit reached: maximum % cloud projects per account.', COALESCE(v_limit, 10)
       USING ERRCODE = 'P0001';
   END IF;
 
@@ -293,6 +545,6 @@ CREATE TRIGGER trg_enforce_free_project_limit
   FOR EACH ROW
   EXECUTE FUNCTION public.enforce_free_project_limit();
 
--- 6. IMPORTANT: Register your admin email below!
+-- 10. IMPORTANT: Register your admin email below!
 -- Replace with your actual Supabase / Google login email and run once:
 -- INSERT INTO public.admin_users (email) VALUES ('emailkamu@gmail.com') ON CONFLICT DO NOTHING;
