@@ -1265,12 +1265,10 @@ const StudioApp: React.FC = () => {
           setExportError(errMsg);
           return;
         }
-        // Otherwise fall back to legacy browser MediaRecorder export during transition
-        setExportStatusText(
-          lang === 'en'
-            ? 'InstaBox unavailable, using browser fallback...'
-            : 'Server InstaBox tidak tersedia, beralih ke mode browser...'
-        );
+        setIsExporting(false);
+        setExportStatusText(null);
+        setExportError(errMsg);
+        return;
       }
     }
 
