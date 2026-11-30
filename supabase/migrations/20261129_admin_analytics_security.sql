@@ -545,6 +545,61 @@ CREATE TRIGGER trg_enforce_free_project_limit
   FOR EACH ROW
   EXECUTE FUNCTION public.enforce_free_project_limit();
 
--- 10. IMPORTANT: Register your admin email below!
+-- 10. Anti-Spam Rate Limit on Analytics Events (max 60 events / session / minute)
+CREATE OR REPLACE FUNCTION public.enforce_analytics_rate_limit()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_recent_count INT;
+BEGIN
+  SELECT count(*)
+    INTO v_recent_count
+    FROM public.analytics_events
+   WHERE session_id = NEW.session_id
+     AND created_at >= now() - interval '1 minute';
+
+  IF v_recent_count >= 60 THEN
+    RAISE EXCEPTION 'analytics rate limit exceeded' USING ERRCODE = 'P0001';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_enforce_analytics_rate_limit ON public.analytics_events;
+CREATE TRIGGER trg_enforce_analytics_rate_limit
+  BEFORE INSERT ON public.analytics_events
+  FOR EACH ROW
+  EXECUTE FUNCTION public.enforce_analytics_rate_limit();
+
+-- 11. Admin Cleanup Helper for Old Analytics Events
+CREATE OR REPLACE FUNCTION public.cleanup_old_analytics(retention_days INT DEFAULT 90)
+RETURNS INT
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_deleted INT := 0;
+  v_days INT := GREATEST(7, LEAST(COALESCE(retention_days, 90), 365));
+BEGIN
+  IF NOT public.is_current_user_admin() THEN
+    RAISE EXCEPTION 'permission denied for analytics cleanup' USING ERRCODE = '42501';
+  END IF;
+
+  DELETE FROM public.analytics_events
+   WHERE created_at < now() - make_interval(days => v_days);
+  GET DIAGNOSTICS v_deleted = ROW_COUNT;
+  RETURN v_deleted;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.cleanup_old_analytics(INT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.cleanup_old_analytics(INT) TO authenticated;
+
+-- 12. IMPORTANT: Register your admin email below!
 -- Replace with your actual Supabase / Google login email and run once:
 -- INSERT INTO public.admin_users (email) VALUES ('emailkamu@gmail.com') ON CONFLICT DO NOTHING;

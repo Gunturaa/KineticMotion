@@ -232,7 +232,7 @@ export class RenderManager {
     const internalToken = crypto.randomBytes(24).toString('hex');
     const totalFrames = Math.max(1, Math.round(validated.clipDuration * validated.fps));
 
-    const job = {
+      const job = {
       id: jobId,
       dir: jobDir,
       assetsDir,
@@ -253,6 +253,7 @@ export class RenderManager {
       cancelled: false,
       createdAt: Date.now(),
       updatedAt: Date.now(),
+      renderStartedAt: null,
       finishedAt: null,
       ffmpegProc: null,
       browserPage: null,
@@ -483,7 +484,9 @@ export class RenderManager {
           '-level:v',
           '4.2',
           '-preset',
-          'medium',
+          'veryfast',
+          '-threads',
+          '0',
           '-crf',
           '18',
           '-pix_fmt',
@@ -564,6 +567,7 @@ export class RenderManager {
       await page.goto(renderUrl, { waitUntil: 'domcontentloaded', timeout: 45_000 });
 
       job.status = 'rendering';
+      job.renderStartedAt = Date.now();
       job.stageText = `Merender frame 0 / ${job.totalFrames}...`;
       job.updatedAt = Date.now();
 
@@ -623,7 +627,9 @@ export class RenderManager {
       }
       job.frame = Math.min(job.totalFrames, frameIndex + 1);
       job.progress = Math.min(0.95, (job.frame / Math.max(1, job.totalFrames)) * 0.95);
-      job.stageText = `Merender di server: ${Math.round((job.frame / Math.max(1, job.totalFrames)) * 100)}% (${job.frame}/${job.totalFrames})`;
+      const elapsedSec = Math.max(0.2, (Date.now() - (job.renderStartedAt || job.createdAt)) / 1000);
+      const speedFps = (job.frame / elapsedSec).toFixed(1);
+      job.stageText = `Merender di server: ${Math.round((job.frame / Math.max(1, job.totalFrames)) * 100)}% (${job.frame}/${job.totalFrames} · ${speedFps} fps)`;
       job.updatedAt = Date.now();
     });
 

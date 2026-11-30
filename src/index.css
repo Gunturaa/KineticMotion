@@ -1714,6 +1714,61 @@ select:disabled {
   touch-action: none;
 }
 
+/* Preview-only 9:16 TikTok / Reels Safe-Zone Overlay */
+.safezone-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.safezone-top {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 11%;
+  background: rgba(255, 59, 29, 0.14);
+  border-bottom: 1px dashed rgba(255, 120, 82, 0.7);
+}
+
+.safezone-right-icons {
+  position: absolute;
+  top: 42%;
+  right: 0;
+  width: 15%;
+  height: 35%;
+  background: rgba(255, 59, 29, 0.14);
+  border-left: 1px dashed rgba(255, 120, 82, 0.7);
+  border-top: 1px dashed rgba(255, 120, 82, 0.7);
+}
+
+.safezone-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 23%;
+  background: rgba(255, 59, 29, 0.14);
+  border-top: 1px dashed rgba(255, 120, 82, 0.7);
+}
+
+.safezone-badge {
+  position: absolute;
+  top: 12%;
+  left: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(8, 8, 12, 0.8);
+  border: 1px solid rgba(255, 120, 82, 0.65);
+  color: #ff7852;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+}
+
 /* CapCut-Style Direct On-Canvas Transform & Crop Gizmo */
 .gizmo-overlay {
   position: absolute;

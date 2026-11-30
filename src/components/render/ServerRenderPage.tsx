@@ -187,6 +187,7 @@ export const ServerRenderPage: React.FC = () => {
 
         const totalFrames = Math.max(1, Math.round(payload.clipDuration * payload.fps));
         const frameEndpoint = `/__internal/render/${encodeURIComponent(jobId)}/frame?token=${encodeURIComponent(token)}`;
+        let pendingUpload: Promise<void> | null = null;
 
         for (let i = 0; i < totalFrames; i++) {
           const t = payload.clipStart + i / payload.fps;
@@ -225,21 +226,31 @@ export const ServerRenderPage: React.FC = () => {
             isExporting: true,
           });
 
-          const rgba = ctx.getImageData(0, 0, width, height).data;
-          const res = await fetch(frameEndpoint, {
+          const rgba = new Uint8Array(ctx.getImageData(0, 0, width, height).data);
+          // Wait for previous frame's upload before dispatching the next so Chromium & FFmpeg run in parallel
+          if (pendingUpload) {
+            await pendingUpload;
+          }
+          pendingUpload = fetch(frameEndpoint, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/octet-stream',
               'x-frame-index': String(i),
             },
             body: rgba,
+          }).then((res) => {
+            if (!res.ok) {
+              throw new Error(`Frame ${i} upload failed (${res.status})`);
+            }
           });
-          if (!res.ok) {
-            throw new Error(`Frame ${i} upload failed (${res.status})`);
-          }
+
           if (i % 15 === 0) {
             setStatus(`Rendered ${i + 1} / ${totalFrames}`);
           }
+        }
+
+        if (pendingUpload) {
+          await pendingUpload;
         }
 
         const completeRes = await fetch(

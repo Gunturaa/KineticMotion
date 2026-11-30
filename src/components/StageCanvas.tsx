@@ -113,6 +113,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   const dims = ASPECT_DIMENSIONS[aspectRatio];
   const [isDragOver, setIsDragOver] = useState(false);
   const [gizmoMode, setGizmoMode] = useState<GizmoEditMode>('transform');
+  const [showSafeZone, setShowSafeZone] = useState(false);
 
   const clipLenSec = Math.max(0.5, clipEnd - clipStart);
   const isMediaLayer = Boolean(
@@ -191,6 +192,21 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             </button>
           ))}
         </div>
+
+        {aspectRatio === '9:16' && (
+          <button
+            type="button"
+            className={`btn-tool-chip ${showSafeZone ? 'is-highlight' : ''}`}
+            onClick={() => setShowSafeZone((v) => !v)}
+            title={
+              lang === 'en'
+                ? 'Toggle TikTok / Reels 9:16 safe-zone guide (not rendered in export)'
+                : 'Tampilkan garis batas aman TikTok / Reels 9:16 (tidak ikut ter-export)'
+            }
+          >
+            Safe Zone
+          </button>
+        )}
 
         <div className="stage-hint">
           {isLayerEditable && selectedLayer
@@ -274,6 +290,16 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
             height={dims.height}
             className="stage-canvas"
           />
+
+          {/* TikTok / Reels / Shorts 9:16 Safe-Zone Guide (preview-only, never exported) */}
+          {showSafeZone && aspectRatio === '9:16' && !isExporting && (
+            <div className="safezone-overlay" aria-hidden="true">
+              <div className="safezone-top" />
+              <div className="safezone-right-icons" />
+              <div className="safezone-bottom" />
+              <span className="safezone-badge">SAFE ZONE 9:16</span>
+            </div>
+          )}
 
           {/* CapCut-Style Direct Visual Transform & Crop Gizmo */}
           {selectedLayer && isLayerEditable && isLayerVisibleNow && !isExporting && (

@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { BrandLogo } from './components/BrandLogo';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import type { SaasTheme } from './components/saas/SaasNavbar';
 import type { SaasRoute } from './components/saas/TemplatePreviewCanvas';
 import type { ClipMode } from './components/StageCanvas';
@@ -172,12 +173,18 @@ function readInitialTheme(): SaasTheme {
 export const App: React.FC = () => {
   if (typeof window !== 'undefined' && window.location.pathname === '/__render') {
     return (
-      <Suspense fallback={null}>
-        <ServerRenderPage />
-      </Suspense>
+      <ErrorBoundary>
+        <Suspense fallback={null}>
+          <ServerRenderPage />
+        </Suspense>
+      </ErrorBoundary>
     );
   }
-  return <StudioApp />;
+  return (
+    <ErrorBoundary>
+      <StudioApp />
+    </ErrorBoundary>
+  );
 };
 
 const StudioApp: React.FC = () => {
@@ -277,6 +284,90 @@ const StudioApp: React.FC = () => {
   const timeRef = useRef(currentTime);
   const playingRef = useRef(isPlaying);
   const lastFrameRef = useRef<number | null>(null);
+
+  // Undo / Redo history stack (up to 40 snapshots)
+  type HistorySnapshot = {
+    settings: ProjectSettings;
+    lyrics: LyricLine[];
+    layers: LayerItem[];
+  };
+  const historyPastRef = useRef<HistorySnapshot[]>([]);
+  const historyFutureRef = useRef<HistorySnapshot[]>([]);
+  const lastSnapshotRef = useRef<HistorySnapshot>({
+    settings,
+    lyrics,
+    layers,
+  });
+  const skipHistoryRef = useRef(false);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+
+  useEffect(() => {
+    if (skipHistoryRef.current) {
+      skipHistoryRef.current = false;
+      lastSnapshotRef.current = { settings, lyrics, layers };
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const prev = lastSnapshotRef.current;
+      if (
+        prev.settings === settings &&
+        prev.lyrics === lyrics &&
+        prev.layers === layers
+      ) {
+        return;
+      }
+      historyPastRef.current = [...historyPastRef.current.slice(-39), prev];
+      historyFutureRef.current = [];
+      lastSnapshotRef.current = { settings, lyrics, layers };
+      setCanUndo(historyPastRef.current.length > 0);
+      setCanRedo(false);
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [layers, lyrics, settings]);
+
+  const handleUndo = useCallback(() => {
+    if (historyPastRef.current.length === 0) return;
+    const prev = historyPastRef.current[historyPastRef.current.length - 1];
+    historyPastRef.current = historyPastRef.current.slice(0, -1);
+    historyFutureRef.current = [
+      { settings, lyrics, layers },
+      ...historyFutureRef.current.slice(0, 39),
+    ];
+    skipHistoryRef.current = true;
+    setSettings(prev.settings);
+    setLyrics(prev.lyrics);
+    setLayers(prev.layers);
+    setCanUndo(historyPastRef.current.length > 0);
+    setCanRedo(historyFutureRef.current.length > 0);
+  }, [layers, lyrics, settings]);
+
+  const handleRedo = useCallback(() => {
+    if (historyFutureRef.current.length === 0) return;
+    const [next, ...rest] = historyFutureRef.current;
+    historyFutureRef.current = rest;
+    historyPastRef.current = [
+      ...historyPastRef.current.slice(-39),
+      { settings, lyrics, layers },
+    ];
+    skipHistoryRef.current = true;
+    setSettings(next.settings);
+    setLyrics(next.lyrics);
+    setLayers(next.layers);
+    setCanUndo(historyPastRef.current.length > 0);
+    setCanRedo(historyFutureRef.current.length > 0);
+  }, [layers, lyrics, settings]);
+
+  // Warn before closing tab during active export
+  useEffect(() => {
+    if (!isExporting) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isExporting]);
 
   timeRef.current = currentTime;
   playingRef.current = isPlaying;
@@ -1112,6 +1203,78 @@ const StudioApp: React.FC = () => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isSyncMode, handleTapSync]);
 
+  // Studio keyboard shortcuts: Space play/pause, Ctrl/Cmd+Z undo/redo, Delete layer, Arrow nudge
+  useEffect(() => {
+    if (route !== '/editor') return;
+    const onEditorKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        if (isTyping) return;
+        e.preventDefault();
+        if (e.shiftKey) handleRedo();
+        else handleUndo();
+        return;
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'y') {
+        if (isTyping) return;
+        e.preventDefault();
+        handleRedo();
+        return;
+      }
+      if (isTyping) return;
+
+      if (e.code === 'Space' && !isSyncMode && !isExporting) {
+        e.preventDefault();
+        handleTogglePlay();
+        return;
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedLayerId && !isExporting) {
+        const sel = layers.find((l) => l.id === selectedLayerId);
+        if (sel && (sel.type === 'image' || sel.type === 'video' || sel.type === 'visualizer')) {
+          e.preventDefault();
+          handleDeleteLayer(sel.id);
+        }
+        return;
+      }
+
+      if (
+        ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key) &&
+        selectedLayerId &&
+        !isExporting
+      ) {
+        const sel = layers.find((l) => l.id === selectedLayerId);
+        if (sel && sel.type !== 'background' && sel.type !== 'hud') {
+          e.preventDefault();
+          const step = e.shiftKey ? 0.05 : 0.01;
+          const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+          const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+          handleUpdateLayer(sel.id, {
+            x: Number(Math.max(-0.6, Math.min(0.6, sel.x + dx)).toFixed(3)),
+            y: Number(Math.max(-0.6, Math.min(0.6, sel.y + dy)).toFixed(3)),
+          });
+        }
+      }
+    };
+    window.addEventListener('keydown', onEditorKeyDown);
+    return () => window.removeEventListener('keydown', onEditorKeyDown);
+  }, [
+    handleDeleteLayer,
+    handleRedo,
+    handleTogglePlay,
+    handleUndo,
+    handleUpdateLayer,
+    isExporting,
+    isSyncMode,
+    layers,
+    route,
+    selectedLayerId,
+  ]);
+
   // Main 60fps render loop (active only on /editor so SaaS pages stay lightweight)
   useEffect(() => {
     if (route !== '/editor') return;
@@ -1702,6 +1865,28 @@ const StudioApp: React.FC = () => {
         </div>
 
         <div className="header-actions">
+          <div className="header-utility-group">
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={handleUndo}
+              disabled={!canUndo || isExporting}
+              title={lang === 'en' ? 'Undo (Ctrl+Z)' : 'Urungkan (Ctrl+Z)'}
+              aria-label={lang === 'en' ? 'Undo' : 'Urungkan'}
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={handleRedo}
+              disabled={!canRedo || isExporting}
+              title={lang === 'en' ? 'Redo (Ctrl+Shift+Z)' : 'Ulangi (Ctrl+Shift+Z)'}
+              aria-label={lang === 'en' ? 'Redo' : 'Ulangi'}
+            >
+              ↷
+            </button>
+          </div>
           <div className="header-utility-group">
             <button
               type="button"

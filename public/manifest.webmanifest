@@ -1,0 +1,16 @@
+{
+  "name": "KINETIC Studio",
+  "short_name": "KINETIC",
+  "description": "Free kinetic lyric and coding motion video studio.",
+  "start_url": "/editor",
+  "display": "standalone",
+  "background_color": "#08080b",
+  "theme_color": "#0c0c0e",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
